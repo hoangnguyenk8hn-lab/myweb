@@ -90,8 +90,19 @@ npm run start -- --port 8787
 DIAGRAM_TEST_URL=http://127.0.0.1:8787 npm run test:browser
 ```
 
-GitHub Actions trên nhánh `dev` chạy lint, kiểm thử thuần, kiểm tra kiểu, build và thử bản production bằng Chromium. Trong CI, Playwright tự quản lý máy chủ cổng 8787. Dùng một máy chủ cho nhiều trình duyệt để tránh hai tiến trình Wrangler cùng mở dữ liệu cục bộ.
+GitHub Actions trên nhánh `dev` chạy lint, kiểm thử thuần, kiểm tra kiểu, build rồi thử cả bản web production và tệp ngoại tuyến bằng Chromium. Trong CI, Playwright tự quản lý máy chủ cổng 8787 cho bản web. Dùng một máy chủ cho nhiều trình duyệt để tránh hai tiến trình Wrangler cùng mở dữ liệu cục bộ.
 
 `npm run build` dùng Vite, Vinext và Cloudflare. Netlify dùng `npx next build`. Cả hai công cụ đều sinh kiểu tuyến đường trong `.next/types`, nên chạy `npm run typecheck` để tạo lại kiểu đồng bộ trước khi gọi TypeScript. Khi đổi cấu hình build hoặc nâng phiên bản phụ thuộc, kiểm tra cả hai đường build, chạy lại `npm audit` và xem thay đổi trong lockfile.
 
 Trước khi phát hành, thử tạo và sửa hình, hoàn tác, làm lại, đóng mở trang, lưu và nhập lại JSON, khôi phục một bản sao và xuất SVG. Với thay đổi hình học, thử thêm xoay, nghiêng, zoom và thao tác cảm ứng. Với thay đổi lưu trữ, thử hai tab, tệp hỏng và tình huống trình duyệt từ chối quyền lưu.
+
+## Bản ngoại tuyến
+
+Sửa trình vẽ trong `app` một lần cho cả hai bản. `scripts/build-offline.mjs` dùng Vite để gói trang `app/page.tsx`, CSS từ `app/layout.tsx`, MathLive, phông chữ và các giấy phép vào `out/Diagram-Draw.html`. Tệp này được tạo lại sau mỗi lần build ngoại tuyến. Nếu thêm tài nguyên mới, hãy nhúng vào gói và kiểm tra khi không có mạng.
+
+```sh
+npm run build:offline
+DIAGRAM_TEST_URL="file://$PWD/out/Diagram-Draw.html" npm run test:browser
+```
+
+Với địa chỉ `file:`, bộ kiểm thử chặn các yêu cầu HTTP và báo lỗi nếu có yêu cầu nào phát sinh. Chromium và Firefox còn chạy ở chế độ ngoại tuyến. Trên WebKit chỉ chặn yêu cầu mạng vì chế độ ngoại tuyến của Playwright chặn cả việc mở tệp trên đĩa. Kiểm thử dùng kho trình duyệt tạm, độc lập với dữ liệu đang làm việc.

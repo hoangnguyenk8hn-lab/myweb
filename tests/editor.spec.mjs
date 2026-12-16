@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+const home = process.env.DIAGRAM_TEST_URL || "/";
 const canvas = (page) => page.getByRole("application", { name: "Vùng vẽ" });
 const objects = (page) => canvas(page).locator("[data-element-id]");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -12,7 +13,7 @@ const saved = (page) =>
     "saved",
   );
 async function start(page) {
-  await page.goto("/");
+  await page.goto(home);
   await expect(canvas(page)).toBeVisible();
   await saved(page);
 }
@@ -52,10 +53,25 @@ async function json(page) {
 }
 
 const errors = new WeakMap();
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context, browserName }) => {
   errors.set(page, []);
-  page.on("pageerror", (error) => errors.get(page).push(error.message));
-  page.on("console", (msg) => {
+  if (home.startsWith("file:")) {
+    // WebKit blocks file: navigation itself in offline mode. Trap and
+    // reject all network requests in every engine, including pop-ups.
+    await context.route(/^https?:/i, (route) => {
+      errors
+        .get(page)
+        .push(
+          `Unexpected network request: ${route.request().url().slice(0, 120)}`,
+        );
+      return route.abort("internetdisconnected");
+    });
+    if (browserName !== "webkit") await context.setOffline(true);
+  }
+  context.on("weberror", (event) =>
+    errors.get(page).push(event.error().message.slice(0, 250)),
+  );
+  context.on("console", (msg) => {
     if (msg.type() === "error") errors.get(page).push(msg.text().slice(0, 250));
   });
 });
@@ -100,6 +116,40 @@ test("create, rename, draw, edit, undo, redo and reopen in the same browser", as
   });
   await expect(title(page)).toHaveText("Hình học 01");
   expect((await json(page)).document).toEqual(file.document);
+});
+
+test("closing the last tab and reopening keeps ink and formulas editable", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await blank(page);
+  await tool(page, "freehand").click();
+  await drag(page, [60, 70], [240, 120]);
+  await tool(page, "text").click();
+  await clickAt(page, 90, 260);
+  const field = page.locator("math-field");
+  await expect(field).toBeVisible({ timeout: 20000 });
+  await field.evaluate((element) => {
+    element.value = "\\sqrt{2}";
+    element.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+  await page.locator('.inline-editor-actions button[title="Xác nhận"]').click();
+  await expect(objects(page)).toHaveCount(2);
+  await saved(page);
+  const before = (await json(page)).document;
+  await page.close();
+  const reopened = await context.newPage();
+  await start(reopened);
+  await expect(objects(reopened)).toHaveCount(2);
+  await expect(canvas(reopened).locator('[data-mml-node="math"]')).toHaveCount(
+    1,
+  );
+  expect((await json(reopened)).document).toEqual(before);
+  await tool(reopened, "freehand").click();
+  await drag(reopened, [290, 150], [490, 300]);
+  await expect(objects(reopened)).toHaveCount(3);
+  await saved(reopened);
 });
 
 test("selection, group duplication and hiding a layer preserve editable JSON", async ({
@@ -926,7 +976,7 @@ test("unreadable legacy data can be downloaded verbatim while the working sheet 
     (value) => localStorage.setItem("diagram-draw-current-v3", value),
     raw,
   );
-  await page.goto("/");
+  await page.goto(home);
   await expect(page.locator(".save-indicator")).toHaveAttribute(
     "data-state",
     "error",
@@ -963,7 +1013,7 @@ test("denying browser storage never reports a successful save and keeps JSON exp
       },
     });
   });
-  await page.goto("/");
+  await page.goto(home);
   const indicator = page.locator(".save-indicator");
   await expect(indicator).toHaveAttribute("data-state", "error");
   await expect(page.locator(".storage-error")).toContainText("trình duyệt");

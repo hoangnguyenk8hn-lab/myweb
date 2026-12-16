@@ -49,3 +49,11 @@ jobs:
 
       - name: Test the production editor
         run: npm run test:browser
+
+      - name: Build the standalone HTML
+        run: npm run build:offline
+
+      - name: Test the standalone editor without a network connection
+        env:
+          DIAGRAM_TEST_URL: file://${{ github.workspace }}/out/Diagram-Draw.html
+        run: npm run test:browser

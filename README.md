@@ -13,6 +13,14 @@ npm run dev
 
 Mở [localhost:5173](http://localhost:5173) hoặc địa chỉ mà terminal hiển thị. Lần đầu mở, nếu chưa có dữ liệu cũ, ứng dụng tạo một bản minh họa định lý Pythagore có thể chỉnh sửa. Chọn **Tệp → Bản vẽ mới** để tạo trang trắng. Các lần sau ứng dụng mở lại bản gần nhất.
 
+### Dùng ngoại tuyến với một tệp HTML
+
+Nếu đã có **Diagram-Draw.html**, mở trực tiếp bằng trình duyệt trên máy tính. Tệp có sẵn trình vẽ, phông chữ và bộ soạn công thức. Bạn có thể tắt mạng và đóng máy chủ phát triển.
+
+Để tạo hoặc cập nhật tệp từ mã nguồn, sau khi chạy `npm ci` hãy chạy `npm run build:offline`. Kết quả là `out/Diagram-Draw.html`. Chỉ cần chép tệp này sang máy khác để chạy ứng dụng.
+
+**Bản vẽ được lưu riêng trong trình duyệt.** Trước khi đổi máy, đổi đường dẫn tệp HTML hoặc chuyển giữa bản web và bản ngoại tuyến, chọn **Tệp → Sao lưu thư viện**. Mở ứng dụng ở nơi mới rồi chọn **Tệp → Mở tệp JSON → Thêm bản sao**. Nếu trình duyệt chặn lưu khi mở tệp cục bộ, nhấn **Ctrl/⌘ S** để lưu bản vẽ hiện tại ra JSON trước khi đóng.
+
 ## Giữ bản vẽ lâu dài
 
 **Đã lưu** nghĩa là trình duyệt đã ghi thay đổi trên thiết bị này. Mỗi trình duyệt, hồ sơ người dùng và địa chỉ web có kho riêng. Đổi cổng localhost, dùng cửa sổ riêng tư hay xóa dữ liệu trang có thể khiến bạn không thấy bản đã lưu. Ứng dụng không tự đồng bộ lên GitHub hay sang máy khác.
