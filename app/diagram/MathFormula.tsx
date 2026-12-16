@@ -25,11 +25,12 @@ export function MathFormula({
     let cancelled = false;
     import("./mathSvg")
       .then(({ renderMathSvg }) => {
+        if (cancelled) return;
         try {
           const next = renderMathSvg(value);
-          if (!cancelled) setResult({ value, rendered: next });
+          setResult({ value, rendered: next });
         } catch {
-          if (!cancelled) setResult({ value, rendered: null });
+          setResult({ value, rendered: null });
         }
       })
       .catch(() => {

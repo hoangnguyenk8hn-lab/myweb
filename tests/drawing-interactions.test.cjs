@@ -1001,3 +1001,22 @@ test("snapping a rotated polygon vertex preserves all other vertices and endpoin
   near(curvePoints(placed)[3], target.point);
   assert.equal(placed.toId, undefined);
 });
+
+test("LaTeX definitions stay in a single formula across independent renders and cache hits", () => {
+  const { renderMathSvg } = require("../app/diagram/mathSvg.ts");
+  const inline = String.raw`\newcommand{\ddlocal}{x}\ddlocal`;
+  const first = renderMathSvg(inline);
+  assert.deepEqual(first, renderMathSvg("x"));
+  const isolated = renderMathSvg(String.raw`\ddlocal`);
+  assert.notDeepEqual(isolated, first);
+  assert.match(isolated.body, /data-mml-node="mtext"/);
+  assert.deepEqual(
+    renderMathSvg(String.raw`\newcommand{\ddlocal}{y}\ddlocal`),
+    renderMathSvg("y"),
+  );
+  assert.strictEqual(renderMathSvg(inline), first);
+  assert.match(
+    renderMathSvg(String.raw`\ddlocal+1`).body,
+    /data-mml-node="mtext"/,
+  );
+});

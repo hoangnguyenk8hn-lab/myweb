@@ -51,7 +51,7 @@ Khi hai tab cùng sửa một bản vẽ, tab có dữ liệu cũ hơn sẽ lưu
 - Bút vẽ có con trỏ hình bút, màu, độ dày, độ đục và tùy chọn làm mượt. Bấm một lần để chấm. Dùng hai ngón tay để di chuyển và thu phóng. Trên điện thoại, mở **Công cụ** và **Thuộc tính** ở thanh trên.
 - Với đa giác, bấm lần lượt các đỉnh, sửa đỉnh vừa thêm khi cần rồi nhấn **Enter** hoặc **Hoàn tất**. Khi kéo, **Shift** giữ tỉ lệ hoặc giới hạn hướng theo bội số 45°. **Alt/Option** khi kéo hình tạo bản sao, khi kéo tay nắm đổi kích thước sẽ giữ tâm.
 - Bỏ chọn để chỉnh khổ trang, đổi chiều, lưới chấm hoặc ô vuông, bắt điểm và đường căn giữa. Khi chọn một hình, bảng bên phải chuyển sang màu nét, màu tô, chuyển sắc, họa tiết, vị trí và các thiết lập phù hợp với loại hình.
-- Chọn **Văn bản** hoặc **Công thức** rồi bấm lên trang. Dùng **Ctrl/⌘ Enter** để xác nhận hoặc **Esc** để hủy. Công thức nhận LaTeX như `\frac{a}{b}`, `\sqrt{x}` và `C_{n+2}^{2}`.
+- Chọn **Văn bản** hoặc **Công thức** rồi bấm lên trang. Dùng **Ctrl/⌘ Enter** để xác nhận hoặc **Esc** để hủy. Công thức nhận LaTeX như `\frac{a}{b}`, `\sqrt{x}` và `C_{n+2}^{2}`. Nếu dùng `\newcommand`, khai báo ngay trong ô công thức cần dùng.
 - Chèn PNG, JPEG, WebP hoặc GIF qua **Hình ảnh**. Có thể dán ảnh chụp màn hình bằng **Ctrl/⌘ V** khi vùng vẽ đang nhận thao tác.
 
 ### Dựng hình

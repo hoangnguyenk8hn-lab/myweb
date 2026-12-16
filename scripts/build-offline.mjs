@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,15 +94,29 @@ const notices = await Promise.all(
   ),
 );
 const escapeScript = (text) => text.replace(/<\/script/gi, "<\\/script");
-// MathLive inspects document.currentScript.src at startup. A classic script
-// with a data URL supplies that URL even when opened directly from disk.
-const source = Buffer.from(script.code, "utf8").toString("base64");
+// MathLive reads document.currentScript.src on startup. A short-lived Blob
+// URL works under file: without converting the full app into a huge data URL.
+const boot = `(() => {
+  const source = document.getElementById("editor-source");
+  const script = document.createElement("script");
+  const url = URL.createObjectURL(new Blob([source.textContent], { type: "text/javascript" }));
+  source.remove();
+  script.src = url;
+  script.onload = () => URL.revokeObjectURL(url);
+  script.onerror = () => {
+    URL.revokeObjectURL(url);
+    document.getElementById("editor").textContent =
+      "Không mở được Diagram Draw. Kiểm tra tệp HTML hoặc mở bằng trình duyệt trên máy tính.";
+  };
+  document.body.append(script);
+})();`;
+const bootHash = createHash("sha256").update(boot).digest("base64");
 const html = `<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${bootHash}' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src data: blob:; base-uri 'none'; form-action 'none'">
 <title>Diagram Draw</title>
 <link rel="icon" href="data:image/svg+xml;base64,${icon.toString("base64")}">
 <style>${String(style.source).replace(/<\/style/gi, "<\\/style")}</style>
@@ -109,7 +124,8 @@ const html = `<!doctype html>
 <body>
 <div id="editor" style="height:100%"></div>
 <noscript>Hãy bật JavaScript để mở Diagram Draw.</noscript>
-<script src="data:text/javascript;charset=utf-8;base64,${source}"></script>
+<script type="text/plain" id="editor-source">${escapeScript(script.code)}</script>
+<script>${boot}</script>
 <script type="text/plain" id="licenses">${escapeScript(notices.join("\n\n"))}</script>
 </body>
 </html>`;

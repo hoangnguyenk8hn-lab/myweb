@@ -62,6 +62,7 @@ Khi xuất theo nhóm, `readLibraryEntries` chỉ đọc các mã đã chọn tr
 - Cơ sở `diagram-draw-library` chứa `catalog`, `drawings`, `versions` và `preferences`. Ảnh lưu riêng trong `diagram-draw-assets`. Bản ghi mới chứa kiểu MIME và ArrayBuffer, bộ đọc vẫn nhận Blob cũ.
 - Giao dịch IndexedDB chỉ chờ yêu cầu của chính IndexedDB. Giải mã ảnh trước khi bắt đầu ghi. Không xóa ảnh dựa riêng trên bản đang mở vì bản lưu trữ, lịch sử và bản sao khác có thể cùng dùng.
 - JSON đơn nhúng ảnh. Bản sao thư viện gom ảnh dùng chung và ánh xạ lại khóa khi khôi phục. Nếu khôi phục tài liệu thất bại, chỉ thu hồi ảnh của lần nhập đó. Kiểm tra các giới hạn tập trung trong `documentIO.ts`.
+- Mỗi ô công thức có phạm vi LaTeX riêng. Khai báo lệnh tự định nghĩa trong chính ô sử dụng lệnh đó. Bộ hiển thị dùng chung bảng phông chữ SVG và giới hạn bộ nhớ đệm theo cả số công thức lẫn độ dài kết quả.
 - Dùng `data-ui` và `data-hit-area` cho phần tử phục vụ thao tác. Khi xuất, loại chúng, chờ công thức, nhúng ảnh, lọc vùng chọn và dùng chung khung nhìn cho SVG, ảnh raster, xem trước và trang in.
 - Bộ nhập TikZ và bộ phân tích đồ thị chỉ đọc cú pháp được hỗ trợ. Dùng dữ liệu có cấu trúc và báo lỗi ngay tại vị trí nhập. Không chạy mã nguồn do người dùng cung cấp.
 
