@@ -312,17 +312,33 @@ export function CurrentDiagramEditor() {
       setBusy(false);
     }
   };
-  const exportLibrary = async () => {
+  const exportLibrary = async (selection?: ReadonlySet<string>) => {
     setBusy(true);
     try {
-      await library.flush(latest);
-      const file = await backupLibrary();
-      const stamp = new Date().toISOString().slice(0, 10);
-      download(file, `Diagram Draw - ${stamp}.json`);
-      report("Đã tải thư viện gồm bản mới nhất và toàn bộ ảnh.");
-    } catch (error) {
+      const ids = selection ? new Set(selection) : undefined;
+      if (!ids || (status.info && ids.has(status.info.id))) {
+        const saved = await library.flush(latest);
+        // A stale tab can be forked while flushing. Back up the copy in view.
+        if (ids && saved && status.info && saved.id !== status.info.id) {
+          ids.delete(status.info.id);
+          ids.add(saved.id);
+        }
+      }
+      const file = await backupLibrary(ids);
+      const now = new Date();
+      const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 19)
+        .replace("T", " ")
+        .replaceAll(":", "-");
+      download(
+        file,
+        `Diagram Draw - ${ids ? `${ids.size} bản - ` : ""}${stamp}.json`,
+      );
       report(
-        error instanceof Error ? error.message : "Không thể sao lưu thư viện.",
+        ids
+          ? `Đã tải ${ids.size} bản vẽ đã chọn cùng ảnh đính kèm.`
+          : "Đã tải thư viện gồm bản mới nhất và toàn bộ ảnh.",
       );
     } finally {
       setBusy(false);
@@ -454,7 +470,11 @@ export function CurrentDiagramEditor() {
         break;
       case "backup":
         closeDialog();
-        void exportLibrary();
+        void exportLibrary().catch((err) =>
+          report(
+            err instanceof Error ? err.message : "Không thể sao lưu thư viện.",
+          ),
+        );
         break;
       case "import":
         closeDialog();
@@ -815,7 +835,8 @@ export function CurrentDiagramEditor() {
       )}
       {dialog === "library" && (
         <LibraryDialog
-          onBackup={() => run("backup")}
+          busy={busy}
+          onBackup={exportLibrary}
           onClose={closeDialog}
           info={status.info}
           onOpen={open}

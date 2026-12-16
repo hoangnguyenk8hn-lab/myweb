@@ -76,7 +76,7 @@ export function useLibrary(
 
   async function flush(latest = document) {
     writer.submit(latest);
-    if (await writer.flush()) return;
+    if (await writer.flush()) return writer.snapshot().info;
     throw new Error(
       "Chưa lưu được thay đổi. Hãy tải JSON trước khi chuyển bản vẽ.",
     );

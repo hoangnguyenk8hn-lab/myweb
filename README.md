@@ -22,6 +22,7 @@ Mở [localhost:5173](http://localhost:5173) hoặc địa chỉ mà terminal hi
 | Đổi tên | Bấm tên ở thanh trên, nhập tên và nhấn Enter |
 | Tải một bản để sửa tiếp | **Tệp → Tải bản sao JSON** hoặc **Ctrl/⌘ S**. Ảnh được nhúng trong tệp |
 | Chuyển máy hoặc sao lưu định kỳ | **Tệp → Sao lưu thư viện**. Một tệp chứa bản mới nhất của từng bản vẽ, cả kho lưu trữ. Mỗi ảnh dùng chung được ghi một lần |
+| Sao lưu theo nhóm | Trong **Tệp → Bản vẽ của tôi**, đánh dấu các bản cần tải rồi bấm **Sao lưu … bản**. Có thể tìm kiếm và chuyển qua kho lưu trữ mà vẫn giữ lựa chọn. Ô ở đầu danh sách chỉ chọn các bản đang hiện. Nếu tệp vượt 96 MB, chia thành nhiều đợt |
 | Mở lại | **Tệp → Mở tệp JSON** hoặc **Ctrl/⌘ O**. Tệp đơn mở thành bản mới. Với thư viện, xem số bản vẽ và ảnh rồi chọn **Thêm bản sao** |
 | Quay lại một mốc | Bấm **Đã lưu** hoặc **Tệp → Lịch sử phiên bản** rồi **Mở bản sao**. Ứng dụng giữ nguyên bản hiện tại |
 | Lưu mốc ngay | **Ctrl/⌘ Shift S**. Trình duyệt giữ tối đa 12 mốc mỗi bản, gồm mốc thủ công và mốc tự tạo khi chỉnh sửa cách nhau khoảng 5 phút |

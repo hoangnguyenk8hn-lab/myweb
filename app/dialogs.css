@@ -107,6 +107,10 @@ dialog::backdrop {
 .library-dialog {
   width: 575px;
 }
+/* Allow the body to scroll when rotation or a keyboard reduces the viewport. */
+.library-dialog .dialog-content > * {
+  flex-shrink: 0;
+}
 .library-dialog h3 {
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -124,8 +128,57 @@ dialog::backdrop {
 .library-controls input {
   width: 100%;
 }
+.backup-selection,
+.backup-selection label,
+.backup-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.backup-selection {
+  min-height: 28px;
+  margin: -5px 0 -12px;
+  justify-content: space-between;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.backup-selection label,
+.backup-check {
+  padding: 6px 3px;
+  cursor: pointer;
+}
+.library-dialog input[type="checkbox"] {
+  margin: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.document-row[data-selected="true"] {
+  background: var(--soft);
+  border-radius: 8px;
+}
 .document-list {
   max-height: 50dvh;
+  overscroll-behavior-y: auto;
+}
+@media (max-height: 600px) {
+  .library-dialog .dialog-heading,
+  .library-dialog .dialog-actions {
+    padding-block: 8px;
+  }
+  .library-dialog .dialog-content {
+    padding-block: 10px;
+    gap: 10px;
+  }
+  .library-dialog .backup-selection {
+    margin-bottom: -5px;
+  }
+  .library-dialog .document-list {
+    max-height: 42dvh;
+  }
 }
 .document-row {
   padding: 8px;

@@ -1,5 +1,6 @@
 import { MAX_JSON_BYTES, validDocument } from "./documentIO";
 import {
+  BACKUP_SIZE_MESSAGE,
   appendLibraryEntries,
   readLibraryEntries,
   type LibraryEntry,
@@ -20,7 +21,6 @@ export type LibraryBackup = {
   assets: Record<string, string>;
 };
 const invalid = "Tệp sao lưu thư viện không hợp lệ hoặc thiếu dữ liệu ảnh.";
-const tooLarge = "Thư viện vượt 96 MB. Hãy tải JSON cho từng bản vẽ.";
 
 function remap(
   document: DiagramDocument,
@@ -38,8 +38,8 @@ function remap(
 
 /** One versioned file, one copy per shared asset. Keep private browser ids
  * out of portable files and fail the export if an original is missing. */
-export async function backupLibrary() {
-  const entries = await readLibraryEntries();
+export async function backupLibrary(selection?: ReadonlySet<string>) {
+  const entries = await readLibraryEntries(selection);
   if (!entries.length) throw new Error("Thư viện chưa có bản vẽ.");
   const keys = new Map<string, string>();
   const drawings = entries.map((entry) => ({
@@ -59,7 +59,7 @@ export async function backupLibrary() {
     if (!data || !isEmbeddedImage(data))
       throw new Error("Thiếu ảnh gốc. Hãy chèn lại ảnh trước khi sao lưu.");
     bytes += data.length;
-    if (bytes > MAX_JSON_BYTES) throw new Error(tooLarge);
+    if (bytes > MAX_JSON_BYTES) throw new Error(BACKUP_SIZE_MESSAGE);
     assets[key] = data;
   }
   const contents: LibraryBackup = {
@@ -71,7 +71,7 @@ export async function backupLibrary() {
   const file = new Blob([JSON.stringify(contents)], {
     type: "application/json",
   });
-  if (file.size > MAX_JSON_BYTES) throw new Error(tooLarge);
+  if (file.size > MAX_JSON_BYTES) throw new Error(BACKUP_SIZE_MESSAGE);
   return file;
 }
 

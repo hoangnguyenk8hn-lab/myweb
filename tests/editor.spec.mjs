@@ -93,13 +93,11 @@ test("create, rename, draw, edit, undo, redo and reopen in the same browser", as
   expect(file.name).toBe("Hình học 01.json");
   expect(file.document.elements[0].style.strokeWidth).toBe(4);
   await blank(page);
-  await page
-    .locator('input[accept*=".json"]')
-    .setInputFiles({
-      name: file.name,
-      mimeType: "application/json",
-      buffer: file.bytes,
-    });
+  await page.locator('input[accept*=".json"]').setInputFiles({
+    name: file.name,
+    mimeType: "application/json",
+    buffer: file.bytes,
+  });
   await expect(title(page)).toHaveText("Hình học 01");
   expect((await json(page)).document).toEqual(file.document);
 });
@@ -366,13 +364,11 @@ test("image assets survive reload, portable JSON and embedded SVG", async ({
   await start(page);
   await blank(page);
   const png = await canvas(page).screenshot();
-  await page
-    .locator('input[accept^="image/png"]')
-    .setInputFiles({
-      name: "Minh họa.png",
-      mimeType: "image/png",
-      buffer: png,
-    });
+  await page.locator('input[accept^="image/png"]').setInputFiles({
+    name: "Minh họa.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
   await expect(objects(page)).toHaveCount(1);
   await saved(page);
   await page.reload();
@@ -385,13 +381,11 @@ test("image assets survive reload, portable JSON and embedded SVG", async ({
     "data:image/png;base64," + png.toString("base64"),
   );
   await blank(page);
-  await page
-    .locator('input[accept*=".json"]')
-    .setInputFiles({
-      name: file.name,
-      mimeType: "application/json",
-      buffer: file.bytes,
-    });
+  await page.locator('input[accept*=".json"]').setInputFiles({
+    name: file.name,
+    mimeType: "application/json",
+    buffer: file.bytes,
+  });
   await expect(canvas(page).locator("image")).toHaveAttribute(
     "href",
     /^data:image\/png;base64,/,
@@ -578,13 +572,11 @@ test("a corrupt import and a legacy empty drawing keep the original local storag
   await expect(title(page)).toHaveText("Bản vẽ đã lưu");
   await expect(objects(page)).toHaveCount(0);
   await expect(canvas(page)).toHaveAttribute("viewBox", "0 0 831 430");
-  await page
-    .locator('input[accept*=".json"]')
-    .setInputFiles({
-      name: "lỗi.json",
-      mimeType: "application/json",
-      buffer: Buffer.from('{"version":500}'),
-    });
+  await page.locator('input[accept*=".json"]').setInputFiles({
+    name: "lỗi.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"version":500}'),
+  });
   await expect(page.getByRole("status")).toContainText("không phải bản vẽ");
   await expect(title(page)).toHaveText("Bản vẽ đã lưu");
   await expect(objects(page)).toHaveCount(0);
@@ -1202,4 +1194,78 @@ test("inspector measures the visible rectangle and keeps its corner fixed on res
   await expect(width).toHaveValue(initial[0]);
   await button(page, "Làm lại").click();
   await expect(width).toHaveValue("225");
+});
+test("selected backups follow search and archive filters and exclude other drawings and images", async ({
+  page,
+}) => {
+  await start(page);
+  await blank(page);
+  const rename = async (name) => {
+    await title(page).click();
+    const field = page.getByRole("textbox", { name: "Tên bản vẽ" });
+    await field.fill(name);
+    await field.press("Enter");
+    await saved(page);
+  };
+  await rename("Bài tập 1");
+  await blank(page);
+  await rename("Không xuất");
+  const png = await canvas(page).screenshot();
+  await page
+    .locator('input[accept^="image/png"]')
+    .setInputFiles({ name: "Riêng.png", mimeType: "image/png", buffer: png });
+  await expect(objects(page)).toHaveCount(1);
+  await saved(page);
+  await blank(page);
+  await rename("Bài tập 2");
+  await fileAction(page, "Bản vẽ của tôi");
+  await button(page, "Lưu trữ Bài tập 1").click();
+  await expect(page.locator(".document-row")).toHaveCount(3);
+  const search = page.getByLabel("Tìm bản vẽ", { exact: true });
+  await search.fill("bai tap");
+  const all = page.getByLabel("Chọn tất cả bản đang hiển thị");
+  await all.check();
+  await expect(button(page, "Sao lưu 1 bản")).toBeEnabled();
+  await search.clear();
+  await expect(all).not.toBeChecked();
+  await expect(all).toHaveJSProperty("indeterminate", true);
+  await expect(
+    page.getByLabel("Sao lưu Không xuất", { exact: true }),
+  ).not.toBeChecked();
+  await button(page, "Bỏ chọn tất cả").click();
+  await expect(button(page, "Sao lưu thư viện")).toBeEnabled();
+  const one = page.getByLabel("Sao lưu Bài tập 2", { exact: true });
+  await one.check();
+  await button(page, "Kho lưu trữ").click();
+  await page.getByLabel("Sao lưu Bài tập 1", { exact: true }).check();
+  await expect(
+    page.getByText(/Đã chọn 2 bản vẽ, gồm 1 bản trong kho/),
+  ).toBeVisible();
+  await button(page, "Về thư viện").click();
+  await expect(one).toBeChecked();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(page.locator(".document-list")).toBeVisible();
+  const listBox = await page.locator(".document-list").boundingBox();
+  expect(listBox.height).toBeGreaterThan(100);
+  const file = await download(page, () =>
+    button(page, "Sao lưu 2 bản").click(),
+  );
+  const archive = JSON.parse(file.bytes.toString());
+  expect(archive.drawings.map((d) => [d.title, d.archived])).toEqual([
+    ["Bài tập 2", false],
+    ["Bài tập 1", true],
+  ]);
+  expect(archive.assets).toEqual({});
+  expect(file.bytes.toString()).not.toContain("Không xuất");
+  await expect(title(page)).toHaveText("Bài tập 2");
+  await page.locator('input[accept*=".json"]').setInputFiles({
+    name: file.name,
+    mimeType: "application/json",
+    buffer: file.bytes,
+  });
+  await expect(page.getByText("2 bản vẽ · 0 ảnh")).toBeVisible();
+  await button(page, "Thêm bản sao").click();
+  await expect(page.locator(".document-row")).toHaveCount(4);
+  await button(page, "Kho lưu trữ").click();
+  await expect(button(page, "Khôi phục Bài tập 1 (2)")).toBeVisible();
 });

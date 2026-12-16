@@ -166,19 +166,29 @@ function addDrawing(
 }
 
 export type LibraryEntry = Draft & { archived: boolean };
+export const BACKUP_SIZE_MESSAGE =
+  "Sao lưu vượt 96 MB. Trong Bản vẽ của tôi, hãy chọn ít bản hơn hoặc chia nhỏ bản vẽ có nhiều ảnh.";
 
 /** Read a consistent library revision. Assets are immutable and resolved
- * after this transaction so no external work keeps the database locked. */
-export async function readLibraryEntries(): Promise<LibraryEntry[]> {
+ * after this transaction so no external work keeps the database locked.
+ * A partial backup must never read excluded drawings or silently omit one. */
+export async function readLibraryEntries(
+  selection?: ReadonlySet<string>,
+): Promise<LibraryEntry[]> {
+  const requested = selection ? [...selection] : undefined;
+  if (requested?.length === 0) throw new Error("Hãy chọn bản vẽ để sao lưu.");
   return transaction("readonly", async (stores) => {
-    const catalog: DrawingInfo[] = await read(stores.catalog.getAll());
+    const ids = requested ?? (await read(stores.catalog.getAllKeys()));
     const result: LibraryEntry[] = [];
     let size = 0;
-    for (const { id, archived, title } of catalog) {
-      const { document } = await getDrawing(stores, id);
+    for (const id of ids) {
+      if (typeof id !== "string") throw new Error("Mã bản vẽ không hợp lệ.");
+      const {
+        document,
+        info: { archived, title },
+      } = await getDrawing(stores, id);
       size += JSON.stringify(document).length;
-      if (size > MAX_JSON_BYTES)
-        throw new Error("Thư viện quá lớn. Hãy tải JSON cho từng bản vẽ.");
+      if (size > MAX_JSON_BYTES) throw new Error(BACKUP_SIZE_MESSAGE);
       result.push({ title, archived, document });
     }
     return result;

@@ -146,13 +146,15 @@ function StorageNotice() {
 
 export function LibraryDialog({
   info,
+  busy,
   onClose,
   onOpen,
   onNew,
   onImport,
   onBackup,
 }: Close & {
-  onBackup: () => void;
+  onBackup: (selection?: ReadonlySet<string>) => Promise<void>;
+  busy: boolean;
   info: DrawingInfo | null;
   onOpen: (id: string) => void;
   onNew: () => void;
@@ -160,6 +162,7 @@ export function LibraryDialog({
 }) {
   const [items, setItems] = useState<DrawingInfo[] | null>(null);
   const [archived, setArchived] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -175,11 +178,40 @@ export function LibraryDialog({
       active = false;
     };
   }, []);
+  const normalizedQuery = searchTerm(query);
   const list = items?.filter(
     (item) =>
       item.archived === archived &&
-      searchTerm(item.title).includes(searchTerm(query)),
+      searchTerm(item.title).includes(normalizedQuery),
   );
+  const selectedArchived =
+    items?.filter((item) => item.archived && selected.has(item.id)).length ?? 0;
+  const choosing = archived || selected.size > 0;
+  function toggleSelection(ids: string[], checked: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+    setError("");
+  }
+  const allVisible =
+    !!list?.length && list.every((item) => selected.has(item.id));
+  const someVisible =
+    !allVisible && !!list?.some((item) => selected.has(item.id));
+  async function saveSelection() {
+    if (busy) return;
+    try {
+      setError("");
+      await onBackup(selected.size ? selected : undefined);
+      onClose();
+    } catch (err) {
+      setError(storageError(err));
+    }
+  }
   const archive = async (item: DrawingInfo) => {
     try {
       setError("");
@@ -190,13 +222,19 @@ export function LibraryDialog({
     }
   };
   return (
-    <Dialog title="Bản vẽ của tôi" onClose={onClose} className="library-dialog">
-      <div className="dialog-content">
+    <Dialog
+      title="Bản vẽ của tôi"
+      onClose={onClose}
+      busy={busy}
+      className="library-dialog"
+    >
+      <div className="dialog-content" aria-busy={busy}>
         <div className="library-controls">
           <label>
             <Search size={16} />
             <input
               placeholder="Tìm bản vẽ"
+              disabled={busy}
               aria-label="Tìm bản vẽ"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -205,17 +243,45 @@ export function LibraryDialog({
           <button
             className="secondary"
             aria-pressed={archived}
+            disabled={busy}
             onClick={() => setArchived(!archived)}
           >
             <Archive size={15} />
             {archived ? "Về thư viện" : "Kho lưu trữ"}
           </button>
         </div>
-        {error && (
-          <p role="alert" className="error-message">
-            {error}
-          </p>
-        )}
+        <div className="backup-selection">
+          <label>
+            <input
+              type="checkbox"
+              aria-label="Chọn tất cả bản đang hiển thị"
+              ref={(input) => {
+                if (input) input.indeterminate = someVisible;
+              }}
+              disabled={busy || !list?.length}
+              checked={allVisible}
+              onChange={(event) =>
+                toggleSelection(
+                  list?.map((item) => item.id) ?? [],
+                  event.target.checked,
+                )
+              }
+            />
+            <span>{list?.length ?? 0} bản vẽ</span>
+          </label>
+          {selected.size > 0 && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                setSelected(new Set());
+                setError("");
+              }}
+            >
+              Bỏ chọn tất cả
+            </button>
+          )}
+        </div>
         <div className="document-list">
           {!items && !error && <p>Đang mở thư viện…</p>}
           {list?.length === 0 && (
@@ -226,10 +292,33 @@ export function LibraryDialog({
           {list?.map((item) => {
             const active = info?.id === item.id;
             return (
-              <div className="document-row" key={item.id} data-active={active}>
+              <div
+                className="document-row"
+                key={item.id}
+                data-active={active}
+                data-selected={selected.has(item.id)}
+              >
+                <label className="backup-check" title="Chọn để sao lưu">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    aria-label={`Sao lưu ${item.title}`}
+                    checked={selected.has(item.id)}
+                    onChange={(event) =>
+                      toggleSelection([item.id], event.target.checked)
+                    }
+                  />
+                </label>
                 <button
-                  disabled={archived}
-                  onClick={() => (active ? onClose() : onOpen(item.id))}
+                  disabled={busy}
+                  aria-pressed={choosing ? selected.has(item.id) : undefined}
+                  onClick={() =>
+                    choosing
+                      ? toggleSelection([item.id], !selected.has(item.id))
+                      : active
+                        ? onClose()
+                        : onOpen(item.id)
+                  }
                 >
                   <strong>{item.title}</strong>
                   <small>
@@ -242,6 +331,7 @@ export function LibraryDialog({
                 ) : (
                   <button
                     className="icon-button"
+                    disabled={busy || selected.size > 0}
                     onClick={() => void archive(item)}
                     title={archived ? "Khôi phục" : "Lưu trữ"}
                     aria-label={`${archived ? "Khôi phục" : "Lưu trữ"} ${item.title}`}
@@ -253,24 +343,38 @@ export function LibraryDialog({
             );
           })}
         </div>
-        <div className="library-backup">
-          <p className="muted">
-            Bản vẽ được lưu trong trình duyệt này. Sao lưu gồm bản mới nhất của
-            từng tệp, cả ảnh và bản vẽ trong kho. Lịch sử phiên bản ở lại trên
-            máy.
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
           </p>
-          <button className="link" disabled={!items?.length} onClick={onBackup}>
-            Sao lưu thư viện
+        )}
+        <div className="library-backup">
+          <p className="muted" aria-live="polite">
+            {selected.size
+              ? `Đã chọn ${selected.size} bản vẽ${selectedArchived ? `, gồm ${selectedArchived} bản trong kho` : ""}.`
+              : "Chọn bản vẽ để sao lưu riêng hoặc tải cả thư viện và kho lưu trữ."}{" "}
+            Tệp gồm bản mới nhất và ảnh. Lịch sử ở lại trên máy.
+          </p>
+          <button
+            className="link"
+            disabled={busy || !items?.length}
+            onClick={() => void saveSelection()}
+          >
+            {busy
+              ? "Đang sao lưu…"
+              : selected.size
+                ? `Sao lưu ${selected.size} bản`
+                : "Sao lưu thư viện"}
           </button>
         </div>
         <StorageNotice />
       </div>
       <footer className="dialog-actions">
-        <button className="secondary" onClick={onImport}>
+        <button className="secondary" disabled={busy} onClick={onImport}>
           <FileUp size={16} />
           Mở JSON
         </button>
-        <button className="primary" onClick={onNew}>
+        <button className="primary" disabled={busy} onClick={onNew}>
           <FilePlus2 size={16} />
           Bản vẽ mới
         </button>

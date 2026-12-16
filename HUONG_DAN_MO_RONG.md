@@ -53,7 +53,7 @@ define("banner", "Cờ đuôi én", "M8 15H92L72 50L92 85H8Z")
 
 ## Dữ liệu và tương thích
 
-Định dạng tài liệu hiện tại là phiên bản 2. Sao lưu cả thư viện dùng `diagram-draw-library` phiên bản 1. Đây là hai định dạng có vòng đời riêng.
+Định dạng tài liệu hiện tại là phiên bản 2. Sao lưu cả thư viện hoặc một nhóm bản vẽ dùng `diagram-draw-library` phiên bản 1. Đây là hai định dạng có vòng đời riêng. Khi xuất theo nhóm, `readLibraryEntries` chỉ đọc các mã đã chọn trong một giao dịch. Nếu thiếu bất kỳ bản nào, thao tác báo lỗi để người dùng có thể sửa lựa chọn.
 
 - Mở tài liệu qua `loadDocument`. Kiểm tra cấu trúc trước khi duyệt tham chiếu, chuyển phiên bản, xử lý tham chiếu cũ, xác nhận dữ liệu và tách ảnh nhúng. Chỉ ghi sau khi đã kiểm tra. Giữ nguyên tệp không đọc được hoặc có phiên bản cao hơn.
 - Với thay đổi phá vỡ tương thích, tăng `CURRENT_DOCUMENT_VERSION` và thêm bước chuyển đổi trong `documentMigration.ts`. Kiểm thử bằng dữ liệu phiên bản trước, gồm trang trắng, ảnh, dấu giao điểm, ký hiệu góc vuông và đường nối.

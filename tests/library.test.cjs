@@ -278,3 +278,28 @@ test("a gesture exceeding the document budget restores the last editable drawing
     }
   }
 });
+test("a filtered backup reads only selected records and fails on an empty or missing selection", async () => {
+  const a = await createDrawing(draft("Nội dung riêng", 241));
+  const b = await createDrawing(draft("Tên giống nhau", 271));
+  const c = await createDrawing(draft("Tên giống nhau", 361));
+  await archiveDrawing(b.info, true);
+  const selected = new Set([b.info.id, c.info.id]);
+  const file = await backupLibrary(selected);
+  const data = parseBackup(JSON.parse(await file.text()));
+  assert.deepEqual(
+    data.drawings.map(({ document, archived }) => [document.width, archived]),
+    [
+      [271, true],
+      [361, false],
+    ],
+  );
+  assert.equal((await file.text()).includes(a.info.title), false);
+  assert.deepEqual(data.assets, {});
+  await assert.rejects(backupLibrary(new Set()), /chọn bản vẽ/);
+  await assert.rejects(
+    backupLibrary(new Set([a.info.id, "missing"])),
+    /đọc bản vẽ/,
+  );
+  assert.deepEqual((await start()).info, c.info);
+  assert.equal((await listDrawings()).length, 3);
+});
