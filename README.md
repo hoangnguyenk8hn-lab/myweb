@@ -31,12 +31,15 @@ Nếu đã có **Diagram-Draw.html**, mở trực tiếp bằng trình duyệt t
 | Tải một bản để sửa tiếp | **Tệp → Tải bản sao JSON** hoặc **Ctrl/⌘ S**. Ảnh được nhúng trong tệp |
 | Chuyển máy hoặc sao lưu định kỳ | **Tệp → Sao lưu thư viện**. Một tệp chứa bản mới nhất của từng bản vẽ, cả kho lưu trữ. Mỗi ảnh dùng chung được ghi một lần |
 | Sao lưu theo nhóm | Trong **Tệp → Bản vẽ của tôi**, đánh dấu các bản cần tải rồi bấm **Sao lưu … bản**. Có thể tìm kiếm và chuyển qua kho lưu trữ mà vẫn giữ lựa chọn. Ô ở đầu danh sách chỉ chọn các bản đang hiện. Nếu tệp vượt 96 MB, chia thành nhiều đợt |
+| Mang theo lịch sử khi đổi máy | Vào **Tệp → Bản vẽ của tôi**, bật **Kèm lịch sử phiên bản** rồi bấm **Sao lưu thư viện** hoặc **Sao lưu … bản**. Tệp giữ cả các mốc cũ cùng ảnh, kể cả ảnh đã xóa khỏi trang hiện tại |
 | Mở lại | **Tệp → Mở tệp JSON** hoặc **Ctrl/⌘ O**. Tệp đơn mở thành bản mới. Với thư viện, xem số bản vẽ và ảnh rồi chọn **Thêm bản sao** |
 | Quay lại một mốc | Bấm **Đã lưu** hoặc **Tệp → Lịch sử phiên bản** rồi **Mở bản sao**. Ứng dụng giữ nguyên bản hiện tại |
 | Lưu mốc ngay | **Ctrl/⌘ Shift S**. Trình duyệt giữ tối đa 12 mốc mỗi bản, gồm mốc thủ công và mốc tự tạo khi chỉnh sửa cách nhau khoảng 5 phút |
 | Cất hoặc khôi phục bản ít dùng | **Tệp → Bản vẽ của tôi → Kho lưu trữ**. Chuyển sang bản khác trước khi cất bản đang mở |
 
-Lịch sử phiên bản ở lại trong trình duyệt. Nếu cần giữ một mốc riêng khi chuyển máy, mở mốc thành bản sao trước khi sao lưu. Trình duyệt có hỗ trợ sẽ hiển thị **Yêu cầu lưu trữ lâu dài** trong thư viện. Hãy giữ thêm tệp JSON ở nơi khác, nhất là trước khi xóa dữ liệu trang hoặc chuyển địa chỉ web.
+Mặc định bản sao lưu chỉ chứa nội dung mới nhất. Khi chia sẻ với người khác, hãy cân nhắc giữ tùy chọn lịch sử ở trạng thái tắt vì các mốc cũ có thể chứa nội dung riêng tư. Muốn giữ riêng một mốc, mở mốc thành bản sao rồi tải JSON. Khi khôi phục, kiểm tra số bản vẽ, ảnh và mốc trước khi chọn **Thêm bản sao**.
+
+Trình duyệt có hỗ trợ sẽ hiển thị **Yêu cầu lưu trữ lâu dài** trong thư viện. Hãy giữ thêm tệp JSON ở nơi khác, nhất là trước khi xóa dữ liệu trang hoặc chuyển địa chỉ web.
 
 Khi hai tab cùng sửa một bản vẽ, tab có dữ liệu cũ hơn sẽ lưu vào bản sao để giữ cả hai kết quả. Khi có cảnh báo lưu, tải **JSON hiện tại** trước khi đóng trang. Nếu ứng dụng không đọc được bản cũ trong localStorage, có thể tải nguyên nội dung bằng **Tải bản lưu cũ**. Các khóa cũ vẫn được giữ nguyên.
 

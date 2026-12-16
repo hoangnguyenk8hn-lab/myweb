@@ -153,7 +153,10 @@ export function LibraryDialog({
   onImport,
   onBackup,
 }: Close & {
-  onBackup: (selection?: ReadonlySet<string>) => Promise<void>;
+  onBackup: (
+    selection?: ReadonlySet<string>,
+    includeHistory?: boolean,
+  ) => Promise<void>;
   busy: boolean;
   info: DrawingInfo | null;
   onOpen: (id: string) => void;
@@ -163,6 +166,7 @@ export function LibraryDialog({
   const [items, setItems] = useState<DrawingInfo[] | null>(null);
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [includeHistory, setIncludeHistory] = useState(false);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -206,7 +210,7 @@ export function LibraryDialog({
     if (busy) return;
     try {
       setError("");
-      await onBackup(selected.size ? selected : undefined);
+      await onBackup(selected.size ? selected : undefined, includeHistory);
       onClose();
     } catch (err) {
       setError(storageError(err));
@@ -349,12 +353,30 @@ export function LibraryDialog({
           </p>
         )}
         <div className="library-backup">
-          <p className="muted" aria-live="polite">
-            {selected.size
-              ? `Đã chọn ${selected.size} bản vẽ${selectedArchived ? `, gồm ${selectedArchived} bản trong kho` : ""}.`
-              : "Chọn bản vẽ để sao lưu riêng hoặc tải cả thư viện và kho lưu trữ."}{" "}
-            Tệp gồm bản mới nhất và ảnh. Lịch sử ở lại trên máy.
-          </p>
+          <div className="backup-options">
+            <p className="muted" aria-live="polite">
+              {selected.size
+                ? `Đã chọn ${selected.size} bản vẽ${selectedArchived ? `, gồm ${selectedArchived} bản trong kho` : ""}.`
+                : "Sao lưu toàn bộ thư viện và kho lưu trữ. Chọn từng bản để tải riêng."}
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={includeHistory}
+                disabled={busy}
+                onChange={(event) => {
+                  setIncludeHistory(event.target.checked);
+                  setError("");
+                }}
+              />
+              Kèm lịch sử phiên bản
+            </label>
+            {includeHistory && (
+              <p className="muted" role="status">
+                Các mốc cũ có thể chứa chữ và ảnh bạn đã xóa.
+              </p>
+            )}
+          </div>
           <button
             className="link"
             disabled={busy || !items?.length}
@@ -556,6 +578,10 @@ export function RestoreLibraryDialog({
   error: string;
 }) {
   const archived = backup.drawings.filter((d) => d.archived).length;
+  const versions = backup.drawings.reduce(
+    (n, d) => n + (d.history?.versions.length ?? 0),
+    0,
+  );
   return (
     <Dialog
       title="Khôi phục thư viện"
@@ -572,6 +598,11 @@ export function RestoreLibraryDialog({
           Các bản vẽ được thêm dưới dạng bản sao. Bản hiện tại và lịch sử chỉnh
           sửa trên máy được giữ nguyên.
         </p>
+        {versions > 0 && (
+          <p className="muted">
+            {versions} mốc phiên bản sẽ được khôi phục cùng các bản sao.
+          </p>
+        )}
         {archived > 0 && (
           <p className="muted">{archived} bản sẽ được đưa vào kho lưu trữ.</p>
         )}

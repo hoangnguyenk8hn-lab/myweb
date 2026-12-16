@@ -431,9 +431,18 @@ dialog::backdrop {
   background: var(--soft);
   border-radius: 10px;
 }
-.library-backup p {
+.backup-options {
   flex: 1;
   min-width: 190px;
+}
+.backup-options label {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 550;
 }
 .studio-dialog .dialog-content {
   min-height: 0;

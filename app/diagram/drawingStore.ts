@@ -118,13 +118,20 @@ export function openDrawing(id: string) {
   });
 }
 
+async function readVersion(
+  store: IDBObjectStore,
+  id: string,
+  revision: number,
+) {
+  const document = await read(store.get([id, revision]));
+  if (!validDocument(document)) throw new Error("Không thể mở phiên bản này.");
+  return document;
+}
+
 export function getVersion(id: string, revision: number) {
-  return transaction("readonly", async ({ versions }) => {
-    const document = await read(versions.get([id, revision]));
-    if (!validDocument(document))
-      throw new Error("Không thể mở phiên bản này.");
-    return document;
-  });
+  return transaction("readonly", ({ versions }) =>
+    readVersion(versions, id, revision),
+  );
 }
 
 export function archiveDrawing(info: DrawingInfo, archived: boolean) {
@@ -141,39 +148,90 @@ export function archiveDrawing(info: DrawingInfo, archived: boolean) {
   });
 }
 
+type LibraryHistory = {
+  revision: number;
+  versions: (Omit<Version, "count"> & { document: DiagramDocument })[];
+};
+
+export type LibraryEntry = Draft & {
+  archived: boolean;
+  history?: LibraryHistory;
+};
+
+// A manual checkpoint can be at the current revision. All older checkpoints
+// must descend strictly so the next save cannot overwrite an imported key.
+export function validLibraryHistory(history: LibraryHistory) {
+  if (
+    !history ||
+    !Number.isSafeInteger(history.revision) ||
+    history.revision < 1 ||
+    history.revision > Number.MAX_SAFE_INTEGER / 2 ||
+    !Array.isArray(history.versions) ||
+    history.versions.length > MAX_VERSIONS
+  )
+    return false;
+  let upper = history.revision + 1;
+  for (const version of history.versions) {
+    if (
+      !version ||
+      !Number.isSafeInteger(version.revision) ||
+      version.revision < 1 ||
+      version.revision >= upper ||
+      !Number.isSafeInteger(version.savedAt) ||
+      version.savedAt < 0 ||
+      !Number.isFinite(new Date(version.savedAt).getTime()) ||
+      !validDocument(version.document)
+    )
+      return false;
+    upper = version.revision;
+  }
+  return true;
+}
+
 function addDrawing(
   stores: Stores,
   draft: Draft,
   now: number,
-  options: { archived?: boolean; activate?: boolean } = {},
+  options: {
+    archived?: boolean;
+    activate?: boolean;
+    history?: LibraryHistory;
+  } = {},
 ): Drawing {
   const { document } = draft;
   const info: DrawingInfo = {
     id: uid(),
     title: cleanTitle(draft.title),
-    revision: 1,
+    revision: options.history?.revision ?? 1,
     updatedAt: now,
     count: document.elements.length,
     width: document.width,
     height: document.height,
     archived: options.archived ?? false,
-    versions: [],
+    versions:
+      options.history?.versions.map(({ revision, savedAt, document }) => ({
+        revision,
+        savedAt,
+        count: document.elements.length,
+      })) ?? [],
   };
   stores.catalog.add(info, info.id);
   stores.drawings.add(document, info.id);
+  for (const v of options.history?.versions ?? [])
+    stores.versions.add(v.document, [info.id, v.revision]);
   if (options.activate !== false) stores.preferences.put(info.id, LAST_OPENED);
   return { info, document };
 }
 
-export type LibraryEntry = Draft & { archived: boolean };
 export const BACKUP_SIZE_MESSAGE =
-  "Sao lưu vượt 96 MB. Trong Bản vẽ của tôi, hãy chọn ít bản hơn hoặc chia nhỏ bản vẽ có nhiều ảnh.";
+  "Sao lưu vượt 96 MB. Trong Bản vẽ của tôi, hãy bỏ chọn lịch sử, chọn ít bản hơn hoặc chia nhỏ bản vẽ có nhiều ảnh.";
 
 /** Read a consistent library revision. Assets are immutable and resolved
  * after this transaction so no external work keeps the database locked.
  * A partial backup must never read excluded drawings or silently omit one. */
 export async function readLibraryEntries(
   selection?: ReadonlySet<string>,
+  includeHistory = false,
 ): Promise<LibraryEntry[]> {
   const requested = selection ? [...selection] : undefined;
   if (requested?.length === 0) throw new Error("Hãy chọn bản vẽ để sao lưu.");
@@ -181,15 +239,29 @@ export async function readLibraryEntries(
     const ids = requested ?? (await read(stores.catalog.getAllKeys()));
     const result: LibraryEntry[] = [];
     let size = 0;
-    for (const id of ids) {
-      if (typeof id !== "string") throw new Error("Mã bản vẽ không hợp lệ.");
-      const {
-        document,
-        info: { archived, title },
-      } = await getDrawing(stores, id);
+    function account(document: DiagramDocument) {
       size += JSON.stringify(document).length;
       if (size > MAX_JSON_BYTES) throw new Error(BACKUP_SIZE_MESSAGE);
-      result.push({ title, archived, document });
+    }
+    for (const id of ids) {
+      if (typeof id !== "string") throw new Error("Mã bản vẽ không hợp lệ.");
+      const { document, info } = await getDrawing(stores, id);
+      account(document);
+      const entry: LibraryEntry = {
+        title: info.title,
+        archived: info.archived,
+        document,
+      };
+      if (includeHistory) {
+        const versions: LibraryHistory["versions"] = [];
+        for (const { revision, savedAt } of info.versions) {
+          const snapshot = await readVersion(stores.versions, id, revision);
+          account(snapshot);
+          versions.push({ revision, savedAt, document: snapshot });
+        }
+        entry.history = { revision: info.revision, versions };
+      }
+      result.push(entry);
     }
     return result;
   });
@@ -198,7 +270,11 @@ export async function readLibraryEntries(
 /** Imports add independent copies without replacing existing work,
  * modifying its history or hijacking the currently open drawing. */
 export async function appendLibraryEntries(entries: LibraryEntry[]) {
-  for (const entry of entries) ensureValid(entry.document);
+  for (const entry of entries) {
+    ensureValid(entry.document);
+    if (entry.history !== undefined && !validLibraryHistory(entry.history))
+      throw new Error("Lịch sử phiên bản không hợp lệ.");
+  }
   return transaction("readwrite", async (stores) => {
     const current: DrawingInfo[] = await read(stores.catalog.getAll());
     const titles = new Set(current.map((d) => d.title));
@@ -219,6 +295,7 @@ export async function appendLibraryEntries(entries: LibraryEntry[]) {
         Date.now(),
         {
           archived: entry.archived,
+          history: entry.history,
           activate: false,
         },
       );

@@ -312,7 +312,10 @@ export function CurrentDiagramEditor() {
       setBusy(false);
     }
   };
-  const exportLibrary = async (selection?: ReadonlySet<string>) => {
+  const exportLibrary = async (
+    selection?: ReadonlySet<string>,
+    includeHistory = false,
+  ) => {
     setBusy(true);
     try {
       const ids = selection ? new Set(selection) : undefined;
@@ -324,7 +327,7 @@ export function CurrentDiagramEditor() {
           ids.add(saved.id);
         }
       }
-      const file = await backupLibrary(ids);
+      const file = await backupLibrary(ids, includeHistory);
       const now = new Date();
       const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
         .toISOString()
@@ -333,12 +336,14 @@ export function CurrentDiagramEditor() {
         .replaceAll(":", "-");
       download(
         file,
-        `Diagram Draw - ${ids ? `${ids.size} bản - ` : ""}${stamp}.json`,
+        `Diagram Draw - ${ids ? `${ids.size} bản - ` : ""}${includeHistory ? "kèm lịch sử - " : ""}${stamp}.json`,
       );
       report(
-        ids
-          ? `Đã tải ${ids.size} bản vẽ đã chọn cùng ảnh đính kèm.`
-          : "Đã tải thư viện gồm bản mới nhất và toàn bộ ảnh.",
+        includeHistory
+          ? "Đã tải bản sao lưu kèm ảnh và lịch sử phiên bản."
+          : ids
+            ? `Đã tải ${ids.size} bản vẽ đã chọn cùng ảnh đính kèm.`
+            : "Đã tải thư viện gồm bản mới nhất và toàn bộ ảnh.",
       );
     } finally {
       setBusy(false);

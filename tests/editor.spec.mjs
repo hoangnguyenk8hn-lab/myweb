@@ -630,6 +630,86 @@ test("a full library backup deduplicates images and restores as independent copi
   );
 });
 
+test("history is opt-in and recovers an image found only in an old checkpoint", async ({
+  page,
+}) => {
+  await start(page);
+  await blank(page);
+  const png = await canvas(page).screenshot();
+  await page.locator('input[accept^="image/png"]').setInputFiles({
+    name: "Ảnh cũ.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await expect(objects(page)).toHaveCount(1);
+  await saved(page);
+  await fileAction(page, "Lưu mốc phiên bản");
+  await saved(page);
+  await canvas(page).focus();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect(objects(page)).toHaveCount(0);
+  await saved(page);
+  const simple = await download(page, () =>
+    fileAction(page, "Sao lưu thư viện"),
+  );
+  const compact = JSON.parse(simple.bytes.toString());
+  expect(compact.version).toBe(1);
+  expect(compact.assets).toEqual({});
+  expect(compact.drawings.every((d) => !d.history)).toBe(true);
+  await fileAction(page, "Bản vẽ của tôi");
+  await page.getByLabel("Sao lưu Bản vẽ chưa đặt tên", { exact: true }).check();
+  const include = page.getByLabel("Kèm lịch sử phiên bản");
+  await expect(include).not.toBeChecked();
+  await include.check();
+  await expect(page.getByText(/chữ và ảnh bạn đã xóa/)).toBeVisible();
+  const file = await download(page, () =>
+    button(page, "Sao lưu 1 bản").click(),
+  );
+  expect(file.name).toContain("kèm lịch sử");
+  const portable = JSON.parse(file.bytes.toString());
+  expect(portable.version).toBe(2);
+  expect(portable.drawings).toHaveLength(1);
+  expect(portable.drawings[0].document.elements).toEqual([]);
+  const versions = portable.drawings[0].history.versions;
+  const key = versions[0].document.elements[0].imageHref;
+  expect(portable.assets).toEqual({
+    [key]: "data:image/png;base64," + png.toString("base64"),
+  });
+  await page.locator('input[accept*=".json"]').setInputFiles({
+    name: file.name,
+    mimeType: "application/json",
+    buffer: file.bytes,
+  });
+  await expect(
+    page.getByText(`${versions.length} mốc phiên bản sẽ được khôi phục`, {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await button(page, "Thêm bản sao").click();
+  await expect(page.getByLabel("Kèm lịch sử phiên bản")).not.toBeChecked();
+  await page
+    .locator(".document-row")
+    .filter({ hasText: "Bản vẽ chưa đặt tên (2)" })
+    .locator("button")
+    .first()
+    .click();
+  await expect(title(page)).toHaveText("Bản vẽ chưa đặt tên (2)");
+  await expect(objects(page)).toHaveCount(0);
+  await page.reload();
+  await saved(page);
+  await button(page, "Lịch sử phiên bản").click();
+  await expect(page.getByText("Mở bản sao", { exact: true })).toHaveCount(
+    versions.length,
+  );
+  await page.getByText("Mở bản sao", { exact: true }).first().click();
+  await expect(title(page)).toContainText("khôi phục");
+  await expect(objects(page)).toHaveCount(1);
+  expect((await json(page)).document.elements[0].imageHref).toBe(
+    portable.assets[key],
+  );
+});
+
 test("a corrupt import and a legacy empty drawing keep the original local storage intact", async ({
   page,
 }) => {

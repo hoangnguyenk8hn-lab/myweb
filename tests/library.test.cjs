@@ -193,6 +193,95 @@ test("backups preserve archived status and add copies without modifying open dra
   assert.equal(second.find((d) => !d.archived).title, "A (3)");
 });
 
+test("versioned backups preserve selected snapshots, archive status and independent revisions", async () => {
+  const source = await start();
+  let info = source.info;
+  for (let i = 1; i <= MAX_VERSIONS + 2; i++) {
+    ({ info } = await saveDrawing(
+      info,
+      draft("A", 300 + i),
+      "current",
+      10000 + i,
+    ));
+  }
+  const other = await createDrawing(draft("Không xuất", 800));
+  await archiveDrawing(info, true);
+  const onlyA = new Set([info.id]);
+  const latest = JSON.parse(await (await backupLibrary(onlyA)).text());
+  assert.equal(latest.version, 1);
+  assert.equal(Object.hasOwn(latest.drawings[0], "history"), false);
+  const withHistory = parseBackup(
+    JSON.parse(await (await backupLibrary(onlyA, true)).text()),
+  );
+  assert.equal(withHistory.version, 2);
+  assert.equal(withHistory.drawings.length, 1);
+  assert.equal(withHistory.drawings[0].history.versions.length, MAX_VERSIONS);
+  assert.equal(JSON.stringify(withHistory).includes(info.id), false);
+  const [copy] = await restoreBackup(withHistory);
+  assert.notEqual(copy.id, info.id);
+  assert.equal(copy.archived, true);
+  assert.equal(copy.revision, info.revision + 1);
+  assert.deepEqual(copy.versions, info.versions);
+  assert.equal((await start()).info.id, other.info.id);
+  for (const { revision } of info.versions)
+    assert.deepEqual(
+      await getVersion(copy.id, revision),
+      await getVersion(info.id, revision),
+    );
+  await archiveDrawing(copy, false);
+  const reopened = await openDrawing(copy.id);
+  const updated = await saveDrawing(
+    reopened.info,
+    draft("A (2)", 898),
+    "current",
+  );
+  assert.equal(updated.forked, false);
+  assert.equal(updated.info.versions.length, MAX_VERSIONS);
+  assert.equal((await getVersion(copy.id, updated.info.revision)).width, 898);
+  const oldest = info.versions.at(-1).revision;
+  await assert.rejects(getVersion(copy.id, oldest));
+  assert.equal((await getVersion(info.id, oldest)).width, 303);
+});
+
+test("invalid history or a missing historical image aborts the whole import before it writes", async () => {
+  const initial = await start();
+  const { info } = await saveDrawing(initial.info, draft("A", 720), "current");
+  await createDrawing(draft("B"));
+  const original = JSON.parse(
+    await (await backupLibrary(undefined, true)).text(),
+  );
+  const old = await listDrawings();
+  const histories = (file) =>
+    file.drawings.find((d) => d.title === "A").history;
+  const latest = (file) => histories(file).versions[0];
+  for (const damage of [
+    (file) => (file.version = 1),
+    (file) => delete file.drawings[1].history,
+    (file) => (histories(file).revision = 0),
+    (file) => (histories(file).revision = Number.MAX_SAFE_INTEGER),
+    (file) => histories(file).versions.push(latest(file)),
+    (file) => (latest(file).revision = histories(file).revision + 1),
+    (file) => (latest(file).savedAt = -2),
+    (file) => (latest(file).savedAt = Number.MAX_SAFE_INTEGER),
+    (file) => (latest(file).document.width = -99),
+    (file) =>
+      latest(file).document.elements.push({
+        ...makeElement("image", 10, 20),
+        imageHref: "asset:missing",
+      }),
+    (file) =>
+      (histories(file).versions = new Array(MAX_VERSIONS + 1).fill(
+        latest(file),
+      )),
+  ]) {
+    const file = structuredClone(original);
+    damage(file);
+    await assert.rejects(restoreBackup(file), /không hợp lệ/);
+    assert.deepEqual(await listDrawings(), old);
+    assert.equal((await getVersion(info.id, info.revision)).width, 720);
+  }
+});
+
 test("damaged backups, incomplete image sets and unsupported versions cannot partially write a library", async () => {
   await start();
   const contents = JSON.parse(await (await backupLibrary()).text());

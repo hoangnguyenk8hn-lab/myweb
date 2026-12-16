@@ -3,6 +3,7 @@ import {
   BACKUP_SIZE_MESSAGE,
   appendLibraryEntries,
   readLibraryEntries,
+  validLibraryHistory,
   type LibraryEntry,
 } from "./drawingStore";
 import {
@@ -16,7 +17,7 @@ import type { DiagramDocument } from "./types";
 export const LIBRARY_FORMAT = "diagram-draw-library";
 export type LibraryBackup = {
   format: typeof LIBRARY_FORMAT;
-  version: 1;
+  version: 1 | 2;
   drawings: LibraryEntry[];
   assets: Record<string, string>;
 };
@@ -36,22 +37,50 @@ function remap(
   };
 }
 
+// Reuse the same asset map for all snapshots. Do not include old images
+// in the normal latest-only backup, even if they still exist in IndexedDB.
+function remapEntry(
+  entry: LibraryEntry,
+  reference: (key: string) => string,
+): LibraryEntry {
+  const result: LibraryEntry = {
+    title: entry.title,
+    archived: entry.archived,
+    document: remap(entry.document, reference),
+  };
+  if (entry.history) {
+    result.history = {
+      revision: entry.history.revision,
+      versions: entry.history.versions.map(
+        ({ revision, savedAt, document }) => ({
+          revision,
+          savedAt,
+          document: remap(document, reference),
+        }),
+      ),
+    };
+  }
+  return result;
+}
+
 /** One versioned file, one copy per shared asset. Keep private browser ids
  * out of portable files and fail the export if an original is missing. */
-export async function backupLibrary(selection?: ReadonlySet<string>) {
-  const entries = await readLibraryEntries(selection);
+export async function backupLibrary(
+  selection?: ReadonlySet<string>,
+  includeHistory = false,
+) {
+  const entries = await readLibraryEntries(selection, includeHistory);
   if (!entries.length) throw new Error("Thư viện chưa có bản vẽ.");
   const keys = new Map<string, string>();
-  const drawings = entries.map((entry) => ({
-    ...entry,
-    document: remap(entry.document, (id) => {
+  const drawings = entries.map((entry) =>
+    remapEntry(entry, (id) => {
       const previous = keys.get(id);
       if (previous) return previous;
       const next = `asset:${keys.size + 1}`;
       keys.set(id, next);
       return next;
     }),
-  }));
+  );
   const assets: Record<string, string> = {};
   let bytes = 0;
   for (const [id, key] of keys) {
@@ -64,7 +93,7 @@ export async function backupLibrary(selection?: ReadonlySet<string>) {
   }
   const contents: LibraryBackup = {
     format: LIBRARY_FORMAT,
-    version: 1,
+    version: includeHistory ? 2 : 1,
     drawings,
     assets,
   };
@@ -81,7 +110,7 @@ export function parseBackup(value: unknown): LibraryBackup {
   if (
     !data ||
     data.format !== LIBRARY_FORMAT ||
-    data.version !== 1 ||
+    (data.version !== 1 && data.version !== 2) ||
     !Array.isArray(data.drawings) ||
     !data.drawings.length ||
     !data.assets ||
@@ -90,17 +119,24 @@ export function parseBackup(value: unknown): LibraryBackup {
   )
     throw new Error(invalid);
   const images = new Set<string>();
+  function collect(document: DiagramDocument) {
+    for (const e of document.elements)
+      if (e.type === "image" && e.imageHref) images.add(e.imageHref);
+  }
   for (const item of data.drawings) {
     if (
       !item ||
       typeof item.title !== "string" ||
       item.title.length > 100 ||
       typeof item.archived !== "boolean" ||
+      (data.version === 1
+        ? item.history !== undefined
+        : !item.history || !validLibraryHistory(item.history)) ||
       !validDocument(item.document)
     )
       throw new Error(invalid);
-    for (const e of item.document.elements)
-      if (e.type === "image" && e.imageHref) images.add(e.imageHref);
+    collect(item.document);
+    for (const v of item.history?.versions ?? []) collect(v.document);
   }
   if (images.size !== Object.keys(data.assets).length) throw new Error(invalid);
   for (const key of images) {
@@ -118,10 +154,9 @@ export async function restoreBackup(data: LibraryBackup) {
   const { drawings, assets } = parseBackup(data);
   const keys = await storeEmbeddedImages(Object.values(assets));
   try {
-    const entries = drawings.map((entry) => ({
-      ...entry,
-      document: remap(entry.document, (key) => keys.get(assets[key])!),
-    }));
+    const entries = drawings.map((entry) =>
+      remapEntry(entry, (key) => keys.get(assets[key])!),
+    );
     return await appendLibraryEntries(entries);
   } catch (error) {
     await discardImportedImages([...keys.values()]).catch(() => undefined);
