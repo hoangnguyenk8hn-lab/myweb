@@ -44,6 +44,9 @@ select {
 }
 button {
   appearance: none;
+  /* Taps on controls should not compete with double-tap zoom. The sheet
+     owns its pinch and pen gestures, and page pinch zoom stays available. */
+  touch-action: manipulation;
   background: transparent;
   border: 0;
   padding: 0;

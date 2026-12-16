@@ -437,13 +437,23 @@ test("zoom stays anchored after switching sheets and polygon vertices can be cor
 });
 
 test.describe("compact workspace", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    deviceScaleFactor: 2,
+    // Firefox supports touch contacts but has no mobile layout emulation.
+    isMobile: async ({ browserName }, provide) =>
+      provide(browserName === "firefox" ? undefined : true),
+  });
   test("touch tools fit a phone screen and a two-finger gesture leaves no pen stroke", async ({
     page,
     browserName,
   }) => {
     await start(page);
-    await blank(page);
+    await button(page, "Tệp").tap();
+    await button(page, "Bản vẽ mới").tap();
+    await expect(objects(page)).toHaveCount(0);
+    await saved(page);
     const quick = page.locator(".quick-tools");
     await quick.locator('[data-tool="shape:circle"]').tap();
     await page.touchscreen.tap(...(await coordinate(page, 200, 160)));
@@ -480,11 +490,27 @@ test.describe("compact workspace", () => {
       await send("touchStart", [a]);
       await send("touchMove", [b]);
       await send("touchEnd", []);
+      await session.detach();
       await expect(objects(page)).toHaveCount(1);
-      expect((await json(page)).document.elements[0].type).toBe("freehand");
+      await saved(page);
+      await button(page, "Xuất tệp").tap();
+      const file = await download(page, () =>
+        button(page, "JSON có thể chỉnh sửa").tap(),
+      );
+      expect(JSON.parse(file.bytes.toString()).elements[0].type).toBe(
+        "freehand",
+      );
+      await expect(button(page, "Xuất tệp")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
     }
-    await button(page, "Công cụ").tap();
+    const tools = button(page, "Công cụ");
+    await tools.tap();
+    await expect(tools).toHaveAttribute("aria-expanded", "true");
+    await expect(tool(page, "polyline")).toBeVisible();
     await tool(page, "polyline").tap();
+    await expect(tools).toHaveAttribute("aria-expanded", "false");
     for (const pt of [
       [220, 180],
       [350, 300],
