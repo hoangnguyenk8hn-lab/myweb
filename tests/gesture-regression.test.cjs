@@ -1,20 +1,7 @@
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const ts = require("typescript");
-
-require.extensions[".ts"] = (module, file) =>
-  module._compile(
-    ts.transpileModule(fs.readFileSync(file, "utf8"), {
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-        esModuleInterop: true,
-      },
-    }).outputText,
-    file,
-  );
-
+require("./register-ts.cjs");
 const {
   isDrawableTool,
   makeElement,

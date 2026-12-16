@@ -5,8 +5,7 @@ import {
   elementMatrix,
   elementShapeId,
   isPointElement,
-  isCurve,
-  curvePoint,
+  linePoint,
   linePath,
   lineVertices,
   LINE_TYPES,
@@ -25,7 +24,7 @@ import {
   type Bounds,
 } from "./pathBounds";
 import { isEllipseArc, shapePath } from "./shapes";
-import { isExtendedLineIntersectionPair } from "./intersectionPairs";
+import { supportsExtendedLineIntersection } from "./intersectionPairs";
 import {
   lineIntersection,
   segmentIntersection,
@@ -297,19 +296,55 @@ export function contourIntersections(
     return elementSegments(b).flatMap((segment) => ellipseSegment(ea, segment));
   if (eb)
     return elementSegments(a).flatMap((segment) => ellipseSegment(eb, segment));
-  const result: Point[] = [],
-    segments = elementSegments(b)
-      .map((s) => ({ s, b: segBox(s) }))
-      .sort((left, right) => left.b.x - right.b.x);
-  for (const s of elementSegments(a)) {
-    const box = segBox(s);
-    for (const n of segments) {
-      if (n.b.x > box.x + box.width + 1e-8) break;
-      if (n.b.x + n.b.width < box.x - 1e-8) continue;
-      if (!overlaps(box, n.b)) continue;
-      const p = segmentIntersection(s, n.s);
+  const result: Point[] = [];
+  const left = elementSegments(a),
+    right = elementSegments(b);
+  if (!left.length || !right.length) return result;
+  // For short contours and isolated straight lines a direct pass is faster.
+  if (
+    Math.min(left.length, right.length) < 4 ||
+    left.length * right.length < 256
+  ) {
+    for (const first of left)
+      for (const second of right) {
+        const p = segmentIntersection(first, second);
+        if (p) result.push(p);
+      }
+    return result;
+  }
+  // Sweep both paths together. Remove expired segments, rather than
+  // restarting a scan of the second contour for every segment of the first.
+  type Entry = { segment: Segment; box: Bounds; side: 0 | 1 };
+  const entries: Entry[] = [];
+  const collect = (segments: Segment[], side: 0 | 1) => {
+    for (const segment of segments)
+      entries.push({ segment, box: segBox(segment), side });
+  };
+  collect(left, 0);
+  collect(right, 1);
+  const events: { at: number; end: boolean; entry: Entry }[] = [];
+  for (const entry of entries) {
+    events.push(
+      { at: entry.box.x, end: false, entry },
+      { at: entry.box.x + entry.box.width + 1e-8, end: true, entry },
+    );
+  }
+  events.sort((a, b) => a.at - b.at || Number(a.end) - Number(b.end));
+  const active = [new Set<Entry>(), new Set<Entry>()];
+  for (const { entry, end } of events) {
+    if (end) {
+      active[entry.side].delete(entry);
+      continue;
+    }
+    for (const other of active[1 - entry.side]) {
+      if (!overlaps(entry.box, other.box)) continue;
+      const p =
+        entry.side === 0
+          ? segmentIntersection(entry.segment, other.segment)
+          : segmentIntersection(other.segment, entry.segment);
       if (p) result.push(p);
     }
+    active[entry.side].add(entry);
   }
   return result;
 }
@@ -324,14 +359,39 @@ function segBox([a, b]: Segment): Bounds {
 function inBreak(p: Point, e: DiagramElement) {
   if (!LINE_TYPES.has(e.type) || !e.breakSize) return false;
   const t = (e.breakPosition ?? 50) / 100;
-  const mid = worldPoint(
-    isCurve(e)
-      ? curvePoint(e, t)
-      : { x: e.x + e.width * t, y: e.y + e.height * t },
-    e,
-  );
-  return Math.hypot(p.x - mid.x, p.y - mid.y) < e.breakSize / 2;
+  // The SVG break mask is a local circle, transformed with the path.
+  const mid = linePoint(e, t),
+    local = localPoint(p, e);
+  return Math.hypot(local.x - mid.x, local.y - mid.y) < e.breakSize / 2;
 }
+
+const MERGE_RADIUS = 0.15;
+function markCollector() {
+  const marks: IntersectionMark[] = [];
+  const cells = new Map<string, Point[]>();
+  function add(point: Point, owner: DiagramElement, ids: [string, string]) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    const col = Math.floor(point.x / MERGE_RADIUS),
+      row = Math.floor(point.y / MERGE_RADIUS);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        const nearby = cells.get(col + dx + "," + (row + dy));
+        if (
+          nearby?.some(
+            (q) => Math.hypot(q.x - point.x, q.y - point.y) < MERGE_RADIUS,
+          )
+        )
+          return;
+      }
+    const key = col + "," + row;
+    const bucket = cells.get(key);
+    if (bucket) bucket.push(point);
+    else cells.set(key, [point]);
+    marks.push({ point, owner, ids });
+  }
+  return { marks, add };
+}
+
 /** Intersection follows actual transformed contours; blocking takes precedence.
  * Image/text/plot objects participate through their frame. Point objects are
  * snap anchors only and intentionally do not create geometric intersections. */
@@ -340,79 +400,77 @@ export function collectIntersections(
 ): IntersectionMark[] {
   if (!elements.some((e) => e.intersection && !e.blockIntersection)) return [];
   const entries = elements
-    .filter((e) => !isPointElement(e) && !e.blockIntersection && e.style.opacity > 0)
+    .filter(
+      (e) => !isPointElement(e) && !e.blockIntersection && e.style.opacity > 0,
+    )
     .map((e, index) => ({ e, index, b: worldBounds(e) }))
     .sort((a, b) => a.b.x - b.b.x);
-  const marks: IntersectionMark[] = [];
+  const { marks, add } = markCollector();
+  const byId = new Map(entries.map((item, i) => [item.e.id, i]));
+  const pairs = new Map<number, Set<number>>();
+  // Only explicitly linked pairs can produce off-segment crossings.
+  // Register both directions once, even with asymmetric legacy links.
+  entries.forEach(({ e }, i) => {
+    for (const id of e.intersectionWith ?? []) {
+      const j = byId.get(id);
+      if (j === undefined || i === j) continue;
+      const first = Math.min(i, j),
+        second = Math.max(i, j);
+      let row = pairs.get(first);
+      if (!row) {
+        row = new Set();
+        pairs.set(first, row);
+      }
+      row.add(second);
+    }
+  });
+  const ownerOf = (
+    a: (typeof entries)[number],
+    b: (typeof entries)[number],
+  ) => {
+    const fromA = wantsIntersection(a.e, b.e),
+      fromB = wantsIntersection(b.e, a.e);
+    if (!fromA && !fromB) return null;
+    return fromA && (!fromB || a.index > b.index) ? a.e : b.e;
+  };
+  const allContours = entries.some(
+    ({ e }) => e.intersection && !e.intersectionWith,
+  );
+  const nextPairs = (i: number) =>
+    [...(pairs.get(i) ?? [])].sort((a, b) => a - b);
   for (let i = 0; i < entries.length; i++) {
     const a = entries[i];
-    for (let j = i + 1; j < entries.length; j++) {
-      const b = entries[j];
+    const candidates = allContours ? null : nextPairs(i);
+    const stop = candidates ? candidates.length : entries.length;
+    for (let k = candidates ? 0 : i + 1; k < stop; k++) {
+      const b = entries[candidates ? candidates[k] : k];
       if (b.b.x > a.b.x + a.b.width + 1e-8) break;
-      const fromA = wantsIntersection(a.e, b.e),
-        fromB = wantsIntersection(b.e, a.e);
-      if (!(fromA || fromB) || !overlaps(a.b, b.b)) continue;
-      const owner = fromA && (!fromB || a.index > b.index) ? a.e : b.e;
-      const pair: Point[] = [];
-      for (const p of contourIntersections(a.e, b.e)) {
-        if (
-          !p ||
-          inBreak(p, a.e) ||
-          inBreak(p, b.e) ||
-          pair.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.15)
-        )
-          continue;
-        pair.push(p);
-        if (
-          !marks.some(
-            (m) => Math.hypot(m.point.x - p.x, m.point.y - p.y) < 0.15,
-          )
-        )
-          marks.push({ point: p, owner, ids: [a.e.id, b.e.id] });
+      if (!overlaps(a.b, b.b)) continue;
+      const owner = ownerOf(a, b);
+      if (!owner) continue;
+      for (const point of contourIntersections(a.e, b.e)) {
+        if (!inBreak(point, a.e) && !inBreak(point, b.e))
+          add(point, owner, [a.e.id, b.e.id]);
       }
     }
   }
 
-  // A Line represents a mathematical supporting line for Intersection marks.
-  // Keep the contour pass above for every other object, then add crossings of
-  // two unextended straight Lines even when their finite bounds do not overlap.
-  const straight = entries.flatMap((entry) => {
-    if (!["line", "arrow"].includes(entry.e.type)) return [];
-    const vertices = lineVertices(entry.e);
-    if (vertices.length !== 2) return [];
-    return [
-      {
-        ...entry,
-        segment: [
-          worldPoint(vertices[0], entry.e),
-          worldPoint(vertices[1], entry.e),
-        ] as Segment,
-      },
-    ];
-  });
-  for (let i = 0; i < straight.length; i++) {
-    const a = straight[i];
-    for (let j = i + 1; j < straight.length; j++) {
-      const b = straight[j],
-        fromA = wantsIntersection(a.e, b.e),
-        fromB = wantsIntersection(b.e, a.e);
-      if (
-        !(fromA || fromB) ||
-        !isExtendedLineIntersectionPair(a.e, b.e)
-      )
-        continue;
-      const point = lineIntersection(a.segment, b.segment);
-      if (
-        !point ||
-        inBreak(point, a.e) ||
-        inBreak(point, b.e) ||
-        marks.some(
-          (mark) => Math.hypot(mark.point.x - point.x, mark.point.y - point.y) < 0.15,
-        )
-      )
-        continue;
-      const owner = fromA && (!fromB || a.index > b.index) ? a.e : b.e;
-      marks.push({ point, owner, ids: [a.e.id, b.e.id] });
+  const segment = (e: DiagramElement): Segment => {
+    const [first, last] = lineVertices(e);
+    return [worldPoint(first, e), worldPoint(last, e)];
+  };
+  for (const i of [...pairs.keys()].sort((a, b) => a - b)) {
+    const a = entries[i];
+    if (!supportsExtendedLineIntersection(a.e)) continue;
+    const first = segment(a.e);
+    for (const j of nextPairs(i)) {
+      const b = entries[j];
+      if (!supportsExtendedLineIntersection(b.e)) continue;
+      const owner = ownerOf(a, b);
+      if (!owner) continue;
+      const point = lineIntersection(first, segment(b.e));
+      if (!point || inBreak(point, a.e) || inBreak(point, b.e)) continue;
+      add(point, owner, [a.e.id, b.e.id]);
     }
   }
   return marks;

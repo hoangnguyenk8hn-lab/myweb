@@ -1,0 +1,169 @@
+.canvas-viewport {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  position: relative;
+  background-color: var(--bg);
+  touch-action: none;
+}
+.canvas-viewport::-webkit-scrollbar {
+  display: none;
+}
+.canvas-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.drawing-surface {
+  position: relative;
+  background: white;
+  box-shadow:
+    0 1px 3px #25254210,
+    0 10px 42px #31385d0c,
+    0 0 0 1px #e4e6ef;
+  border-radius: 3px;
+}
+.drawing-surface > svg {
+  display: block;
+  outline: none;
+  touch-action: none;
+  border-radius: inherit;
+}
+.scene-element {
+  cursor: move;
+}
+.drawing-tool .drawing-surface > svg,
+.drawing-tool .scene-element {
+  cursor: crosshair;
+}
+.canvas-viewport[data-active-tool="freehand"]
+  :is(.drawing-surface > svg, .scene-element) {
+  cursor:
+    url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"%3E%3Cpath d="M3 27 5 20 21 4Q23 2 25 4L26 5Q28 7 26 9L10 25Z" fill="white" stroke="white" stroke-width="4"/%3E%3Cpath d="M3 27 5 20 21 4Q23 2 25 4L26 5Q28 7 26 9L10 25Z" fill="%236044dc" stroke="%23222c4d" stroke-width="1.5"/%3E%3Cpath d="M5 20 10 25 3 27Z" fill="%23222c4d"/%3E%3Cpath d="M19 6 24 11M6 20 10 24" stroke="white" stroke-width="1.6"/%3E%3C/svg%3E')
+      3 27,
+    default;
+}
+.canvas-viewport:is(
+    [data-active-tool="text"],
+    [data-active-tool="plain-text"],
+    [data-active-tool="boxed-text"]
+  )
+  :is(.drawing-surface > svg, .scene-element) {
+  cursor: text;
+}
+.canvas-viewport.hand-tool,
+.hand-tool .scene-element {
+  cursor: grab;
+}
+.hand-tool[data-dragging="true"],
+.hand-tool[data-dragging="true"] .scene-element {
+  cursor: grabbing;
+}
+.canvas-viewport:is(.drawing-tool, .hand-tool) .selection-layer {
+  pointer-events: none;
+}
+.control-handle,
+.connection-handle {
+  cursor: grab;
+}
+.control-handle:active,
+.connection-handle:active {
+  cursor: grabbing;
+}
+.connection-handle:hover path {
+  stroke: var(--accent);
+}
+.context-dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+}
+.canvas-context-menu {
+  position: fixed;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  z-index: 20;
+  box-shadow: var(--shadow);
+  width: 208px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  font-size: 12px;
+}
+.inline-text-editor {
+  position: fixed;
+  background: white;
+  border: 1px solid var(--selection);
+  box-shadow: var(--shadow);
+  z-index: 18;
+  max-width: min(520px, calc(100vw - 28px));
+  border-radius: 9px;
+  overflow: hidden;
+}
+.math-input-host {
+  min-height: 40px;
+  padding: 4px;
+}
+.math-input-host:empty:before {
+  content: "Đang mở trình soạn toán…";
+  padding: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.math-input-host math-field {
+  min-width: 130px;
+  width: 100%;
+  border: none;
+  outline: 0;
+  --caret-color: var(--accent);
+  --selection-background-color: #e3defe;
+  --contains-highlight-background-color: #f3f1ff;
+  --primary: var(--accent);
+  --hue: 253;
+  font-size: 20px;
+  background: transparent;
+}
+.math-input-host math-field::part(menu-toggle) {
+  display: none;
+}
+.inline-text-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 170px;
+  min-height: 55px;
+  border: 0;
+  resize: vertical;
+  max-height: min(280px, 34dvh);
+  padding: 9px;
+  color: var(--ink);
+  outline: none;
+}
+.inline-editor-actions {
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  background: var(--soft);
+  padding: 4px 6px;
+}
+.inline-editor-actions span {
+  color: var(--muted);
+  font-size: 10.5px;
+  margin-right: auto;
+}
+.inline-editor-actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.inline-editor-actions button:hover {
+  background: var(--accent-soft);
+}

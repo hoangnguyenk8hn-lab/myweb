@@ -5,6 +5,53 @@ import { MAX_TIKZ_CHARS, parseTikz, placeTikz } from "./tikzImport";
 
 import type { DiagramDocument } from "./types";
 
+// Keep parser diagnostics stable for API callers while giving users the
+// line number and a concrete next step, including the offending symbol.
+function explain(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  const line = message.match(/^Line (\d+) · (.+)/);
+  const prefix = line ? `Dòng ${line[1]} · ` : "";
+  const text = line?.[2] ?? message;
+  const value = text.match(/“(.+?)”|\\[A-Za-z]+/)?.[0] ?? "";
+  const messages: [RegExp, string][] = [
+    [/^Unsupported command/, `Chưa hỗ trợ lệnh ${value}.`],
+    [/^Unsupported style/, `Chưa hỗ trợ tuỳ chọn ${value}.`],
+    [/^Unsupported color/, `Không đọc được màu ${value}.`],
+    [/^Expected “/, `Cần có ${value} ở vị trí này.`],
+    [/^Missing /, `Thiếu ${text.slice(8)}`],
+    [/Unclosed option/, "Thiếu dấu đóng ngoặc vuông trong phần tuỳ chọn."],
+    [/^Unknown coordinate/, `Chưa khai báo điểm ${value}.`],
+    [/^Expected a numeric/, `Độ dài ${value} không hợp lệ.`],
+    [/opacity/i, "Độ đục phải nằm trong khoảng từ 0 đến 1."],
+    [/Line width/, "Độ dày nét phải nằm trong khoảng 0–100 px."],
+    [/too large/, "Hình hoặc tọa độ quá lớn. Hãy giảm tỉ lệ."],
+    [/256 KiB/, "Mã vượt quá 256 KiB."],
+    [/one tikzpicture/, "Chỉ nhập một khối tikzpicture mỗi lần."],
+    [/no visible/, "Cần có ít nhất một đối tượng nhìn thấy được."],
+    [
+      /too many|up to|too long/i,
+      "Hình có quá nhiều dữ liệu. Hãy tách thành nhiều phần.",
+    ],
+    [/clipp?ing|clips/, "Tách phần bị cắt ra khỏi lệnh clip rồi nhập lại."],
+    [
+      /coordinate|scale|node name/,
+      "Kiểm tra tên điểm, tỉ lệ và các giá trị tọa độ.",
+    ],
+    [
+      /Bézier|drawing command/,
+      "Kiểm tra cú pháp đường, điểm và nhãn. Chỉ dùng các lệnh vẽ được hỗ trợ.",
+    ],
+    [/radii|radius/i, "Kiểm tra bán kính. Hãy nhập một hoặc hai số dương."],
+    [/cycle/, "Thêm -- cycle để khép kín đa giác."],
+    [/font/, "Kiểu chữ này chưa được hỗ trợ."],
+  ];
+  return (
+    prefix +
+    (messages.find(([pattern]) => pattern.test(text))?.[1] ??
+      "Mã TikZ chưa hợp lệ hoặc chứa cú pháp chưa hỗ trợ.")
+  );
+}
+
 const example = [
   "\\begin{tikzpicture}",
   "  \\coordinate (A) at (0,0);",
@@ -37,7 +84,7 @@ export default function TikzImportDialog({
     try {
       return { picture: parseTikz(deferred) };
     } catch (e) {
-      return { message: e instanceof Error ? e.message : "Invalid TikZ." };
+      return { message: explain(e) };
     }
   }, [deferred]);
   useEffect(() => {
@@ -67,14 +114,14 @@ export default function TikzImportDialog({
       }}
     >
       <header className="dialog-heading">
-        <strong id="import-tikz-title">Import TikZ</strong>
-        <button aria-label="Close import" onClick={onClose}>
+        <strong id="import-tikz-title">Nhập TikZ</strong>
+        <button aria-label="Đóng hộp nhập" onClick={onClose}>
           ×
         </button>
       </header>
       <div className="tikz-import-body">
         <div className="tikz-source-pane">
-          <label htmlFor="tikz-input">TikZ code</label>
+          <label htmlFor="tikz-input">Mã TikZ</label>
           <textarea
             id="tikz-input"
             autoFocus
@@ -86,8 +133,8 @@ export default function TikzImportDialog({
             onChange={(e) => update(e.target.value)}
           />
           <div className="tikz-source-actions">
-            <button onClick={() => input.current?.click()}>Open .tex…</button>
-            <button onClick={() => update(example)}>Use example</button>
+            <button onClick={() => input.current?.click()}>Mở tệp .tex</button>
+            <button onClick={() => update(example)}>Dùng ví dụ</button>
           </div>
           <input
             hidden
@@ -101,7 +148,7 @@ export default function TikzImportDialog({
               const id = ++revision.current;
               try {
                 if (file.size > MAX_TIKZ_CHARS)
-                  throw new Error("Choose a file smaller than 256 KiB.");
+                  throw new Error("Chọn tệp không quá 256 KiB.");
                 const text = await file.text();
                 if (id === revision.current) update(text);
               } catch (failure) {
@@ -109,19 +156,19 @@ export default function TikzImportDialog({
                   setError(
                     failure instanceof Error
                       ? failure.message
-                      : "Could not read this file.",
+                      : "Không thể đọc tệp.",
                   );
               }
             }}
           />
         </div>
         <div className="tikz-preview-pane">
-          <strong>Preview</strong>
+          <strong>Xem trước</strong>
           <div className="tikz-preview-surface">
             {picture && bounds ? (
               <svg
                 role="img"
-                aria-label="TikZ preview"
+                aria-label="Xem trước TikZ"
                 viewBox={[
                   bounds.x - 10,
                   bounds.y - 10,
@@ -136,8 +183,8 @@ export default function TikzImportDialog({
             ) : (
               <span>
                 {message
-                  ? "Check the code to see the preview."
-                  : "Paste code or try the triangle example."}
+                  ? "Sửa mã để xem trước hình."
+                  : "Dán mã hoặc thử ví dụ tam giác."}
               </span>
             )}
           </div>
@@ -151,32 +198,30 @@ export default function TikzImportDialog({
         {message ||
           (picture
             ? picture.elements.length +
-              (picture.elements.length === 1
-                ? " editable object"
-                : " editable objects") +
-              ". After adding, drag an edge to move a shape or select it to edit its vertices."
-            : "Supports paths, circles, rectangles, Bézier curves and text or math nodes.")}
+              " đối tượng có thể chỉnh sửa" +
+              ". Kéo cạnh để di chuyển hoặc chọn hình để sửa đỉnh."
+            : "Hỗ trợ đường thẳng, đa giác, hình tròn, elip, chữ nhật, đường Bézier, văn bản và công thức.")}
       </p>
       <footer className="dialog-actions">
-        <button onClick={onClose}>Cancel</button>
+        <button className="secondary" onClick={onClose}>
+          Hủy
+        </button>
         <button
-          className="tikz-add"
+          className="primary tikz-add"
           disabled={!picture}
           onClick={() => {
             if (!picture) return;
             try {
               onInsert(
                 placeTikz(drawing, picture),
-                picture.elements.length === 1 ? [picture.elements[0].id] : [],
+                picture.elements.map((element) => element.id),
               );
             } catch (e) {
-              setError(
-                e instanceof Error ? e.message : "Could not add the drawing.",
-              );
+              setError(e instanceof Error ? e.message : "Không thể thêm hình.");
             }
           }}
         >
-          Add to drawing
+          Thêm vào trang
         </button>
       </footer>
     </dialog>

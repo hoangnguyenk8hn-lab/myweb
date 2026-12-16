@@ -57,11 +57,7 @@ export function isConstructionTool(value: unknown): value is ConstructionTool {
 export type ShapeTool = `shape:${string}`;
 export type DrawableTool = Exclude<ElementType, "shape"> | ShapeTool;
 
-export type DiagramTool =
-  | DrawableTool
-  | "select"
-  | "hand"
-  | ConstructionTool;
+export type DiagramTool = DrawableTool | "select" | "hand" | ConstructionTool;
 
 /**
  * A construction choice is a real editor tool, never an ambient module flag.
@@ -130,6 +126,40 @@ export type FillPaint =
       size: number;
     };
 
+/** A free origin is absolute. For a source object its coordinates are
+ * fractions in the object's unrotated local frame, including zero-size points. */
+export type ConstructionOrigin = { point: Point; id?: string };
+export type ConstructionLink =
+  | {
+      kind: "perpendicular";
+      targetId: string;
+      origin: ConstructionOrigin;
+      extension: number;
+    }
+  | {
+      kind: "angle-bisector";
+      targetId: string;
+      secondId: string;
+      signA: 1 | -1;
+      signB: 1 | -1;
+      length: number;
+    }
+  | {
+      kind: "point-reflection";
+      targetId: string;
+      origin: ConstructionOrigin;
+      center?: Point;
+    }
+  | {
+      kind: "tangent";
+      targetId: string;
+      origin: ConstructionOrigin;
+      through: boolean;
+      branch: number;
+      sign: 1 | -1;
+      extension: number;
+    };
+
 export interface DiagramElement {
   id: string;
   type: ElementType;
@@ -146,10 +176,15 @@ export interface DiagramElement {
   /** Perpendicular construction decoration. New drawings never store this in endHead. */
   rightAngle?: RightAngleDecoration;
   locked?: boolean;
+  /** Optional layer metadata. Legacy drawings have neither field. */
+  name?: string;
+  hidden?: boolean;
   shape?: string;
   points?: Point[];
   control1?: Point;
   control2?: Point;
+  link?: ConstructionLink;
+  unresolved?: boolean;
   fromId?: string;
   toId?: string;
   groupId?: string;
@@ -205,15 +240,21 @@ export interface PlotSettings {
   axes: boolean;
   grid: boolean;
   numbers: boolean;
+  tMin?: number;
+  tMax?: number;
+  azimuth?: number;
+  elevation?: number;
 }
 
 export interface GridSettings {
   visible: boolean;
+  pattern?: "lines" | "dots";
   size: number;
   snap: boolean;
   editOnly: boolean;
   major?: boolean;
   snapShapes?: boolean;
+  linkedConstructions?: boolean;
 }
 
 export interface DiagramDocument {
@@ -223,33 +264,3 @@ export interface DiagramDocument {
   grid: GridSettings;
   elements: DiagramElement[];
 }
-
-export type PointerMode =
-  | { kind: "idle" }
-  | {
-      kind: "draw";
-      tool: ElementType;
-      start: Point;
-      id: string;
-    }
-  | {
-      kind: "move";
-      start: Point;
-      ids: string[];
-      originals: Record<string, Point>;
-    }
-  | {
-      kind: "resize";
-      start: Point;
-      id: string;
-      corner: "nw" | "ne" | "se" | "sw";
-      original: DiagramElement;
-    }
-  | {
-      kind: "rotate";
-      id: string;
-      center: Point;
-      originalRotation: number;
-      startAngle: number;
-    }
-  | { kind: "marquee"; start: Point; current: Point };

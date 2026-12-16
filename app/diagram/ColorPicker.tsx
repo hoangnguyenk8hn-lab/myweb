@@ -138,7 +138,7 @@ export function ColorPanel({
         data-color-plane
         style={{ backgroundColor: `hsl(${hsv.h},100%,50%)` }}
         role="group"
-        aria-label={`${label} saturation and brightness`}
+        aria-label={`${label} độ bão hòa và sáng`}
         onPointerDown={(e) => {
           e.preventDefault();
           active.current = true;
@@ -166,7 +166,7 @@ export function ColorPanel({
         <div className="color-sliders">
           <input
             className="hue-slider"
-            aria-label={`${label} Hue`}
+            aria-label={`${label} sắc độ`}
             type="range"
             min="0"
             max="359.9"
@@ -180,7 +180,7 @@ export function ColorPanel({
               style={{
                 background: `linear-gradient(to right,transparent,#${hex})`,
               }}
-              aria-label={`${label} Alpha`}
+              aria-label={`${label} độ đục`}
               type="range"
               min="0"
               max="100"
@@ -222,13 +222,13 @@ export function ColorPanel({
           onChange={(s) => change({ ...hsv, a: +s / 100 })}
         />
       </div>
-      <div className="color-presets" aria-label="Preset colors">
+      <div className="color-presets" aria-label="Màu mẫu">
         {presets.map((c, i) => (
           <button
             key={i}
             type="button"
-            title={editing ? `Replace preset ${i + 1} with current color` : c}
-            aria-label={editing ? `Replace preset ${i + 1}` : `${label} ${c}`}
+            title={editing ? `Thay màu mẫu ${i + 1} bằng màu hiện tại` : c}
+            aria-label={editing ? `Thay màu mẫu ${i + 1}` : `${label} ${c}`}
             style={{ background: c }}
             className={c.toLowerCase() === `#${hex}` ? "selected" : ""}
             onClick={() => {
@@ -248,9 +248,7 @@ export function ColorPanel({
         aria-pressed={editing}
         onClick={() => setEditing(!editing)}
       >
-        {editing
-          ? "Done — click a swatch to replace it"
-          : "Change Preset Colors"}
+        {editing ? "Xong · Bấm một ô màu để thay thế" : "Đổi bảng màu mẫu"}
       </button>
     </div>
   );
@@ -277,9 +275,7 @@ export function ColorControl({
   const [stop, setStop] = useState<"from" | "to">("from"),
     [part, setPart] = useState<"foreground" | "background">("foreground");
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      setTab(paint?.kind ?? "basic"),
-    );
+    const frame = requestAnimationFrame(() => setTab(paint?.kind ?? "basic"));
     return () => cancelAnimationFrame(frame);
   }, [paint?.kind]);
   const gradient: Extract<FillPaint, { kind: "gradient" }> =
@@ -326,36 +322,30 @@ export function ColorControl({
       className="color-picker"
       label={
         <span className="color-trigger">
-          {kind === "text" ? (
-            <i>A</i>
-          ) : (
-            <svg viewBox="0 0 24 20">
-              <path
-                d={
-                  kind === "fill"
-                    ? "M4 11L12 3L19 10L11 18ZM3 4L12 13M19 13Q24 18 19 18Q16 18 19 13Z"
-                    : "M5 14L16 3L20 7L9 18L4 19ZM13 6L17 10"
-                }
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
-            </svg>
-          )}
           <span
-            className="color-underline"
+            className="color-chip"
             style={{
               background:
                 preview === "transparent"
-                  ? "linear-gradient(135deg,#fff 42%,#c44 43%,#c44 57%,#fff 58%)"
+                  ? "linear-gradient(135deg,#fff 44%,#e56c6c 46%,#e56c6c 54%,#fff 56%)"
                   : preview,
             }}
           />
+          <span>
+            {paint?.kind === "gradient"
+              ? "Chuyển sắc"
+              : paint?.kind === "pattern"
+                ? "Họa tiết"
+                : value === "transparent" || value === "none"
+                  ? "Không"
+                  : value.toUpperCase()}
+          </span>
+          <span className="small-triangle" />
         </span>
       }
     >
       {kind === "fill" && (
-        <div className="color-tabs" role="tablist" aria-label="Fill type">
+        <div className="color-tabs" role="tablist" aria-label="Kiểu tô">
           {(["basic", "gradient", "pattern"] as const).map((t) => (
             <button
               key={t}
@@ -372,12 +362,12 @@ export function ColorControl({
                 );
               }}
             >
-              {t[0].toUpperCase() + t.slice(1)}
+              {{ basic: "Màu", gradient: "Chuyển sắc", pattern: "Họa tiết" }[t]}
             </button>
           ))}
           <button
-            title="Close color picker"
-            aria-label="Close color picker"
+            title="Đóng bảng màu"
+            aria-label="Đóng bảng màu"
             data-close-menu
           >
             ×
@@ -392,12 +382,12 @@ export function ColorControl({
           setTab("basic");
         }}
       >
-        No Color
+        Không màu
       </button>
       {tab === "gradient" && (
         <div className="paint-options">
           <select
-            aria-label="Gradient type"
+            aria-label="Kiểu chuyển sắc"
             value={gradient.type}
             onChange={(e) =>
               onPaintChange?.({
@@ -406,13 +396,13 @@ export function ColorControl({
               })
             }
           >
-            <option value="linear">Linear</option>
-            <option value="radial">Radial</option>
+            <option value="linear">Tuyến tính</option>
+            <option value="radial">Tỏa tròn</option>
           </select>
           <label>
-            Angle{" "}
+            Góc{" "}
             <input
-              aria-label="Gradient angle"
+              aria-label="Góc chuyển sắc"
               type="number"
               min="0"
               max="360"
@@ -433,7 +423,7 @@ export function ColorControl({
                 onClick={() => setStop(s)}
               >
                 <span style={{ background: gradient[s] }} />
-                {s === "from" ? "Start" : "End"}
+                {s === "from" ? "Đầu" : "Cuối"}
               </button>
             ))}
           </div>
@@ -442,7 +432,7 @@ export function ColorControl({
       {tab === "pattern" && (
         <div className="paint-options">
           <select
-            aria-label="Pattern type"
+            aria-label="Kiểu họa tiết"
             value={pattern.type}
             onChange={(e) =>
               onPaintChange?.({
@@ -452,13 +442,22 @@ export function ColorControl({
             }
           >
             {["diagonal", "crosshatch", "dots", "grid"].map((t) => (
-              <option key={t}>{t}</option>
+              <option value={t} key={t}>
+                {
+                  {
+                    diagonal: "Nét chéo",
+                    crosshatch: "Đan chéo",
+                    dots: "Chấm",
+                    grid: "Lưới",
+                  }[t]
+                }
+              </option>
             ))}
           </select>
           <label>
-            Spacing{" "}
+            Cách{" "}
             <input
-              aria-label="Pattern spacing"
+              aria-label="Khoảng cách họa tiết"
               type="number"
               min="2"
               max="40"
@@ -479,7 +478,7 @@ export function ColorControl({
                 onClick={() => setPart(s)}
               >
                 <span style={{ background: pattern[s] }} />
-                {s === "foreground" ? "Pattern" : "Background"}
+                {s === "foreground" ? "Nét" : "Nền"}
               </button>
             ))}
           </div>

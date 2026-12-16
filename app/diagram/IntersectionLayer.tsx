@@ -1,5 +1,10 @@
+import { memo } from "react";
 import { intersectionAppearance, type IntersectionMark } from "./intersections";
-export function IntersectionLayer({ marks }: { marks: IntersectionMark[] }) {
+export const IntersectionLayer = memo(function IntersectionLayer({
+  marks,
+}: {
+  marks: IntersectionMark[];
+}) {
   return (
     <g data-intersections pointerEvents="none">
       {marks.map(({ point: p, owner: e, ids }, i) => {
@@ -11,6 +16,8 @@ export function IntersectionLayer({ marks }: { marks: IntersectionMark[] }) {
             key={`${ids.join("-")}-${i}`}
             opacity={e.style.opacity}
             data-intersection-owner={e.id}
+            data-cross-a={ids[0]}
+            data-cross-b={ids[1]}
           >
             {e.intersectionKind === "cross" ? (
               <path
@@ -34,4 +41,4 @@ export function IntersectionLayer({ marks }: { marks: IntersectionMark[] }) {
       })}
     </g>
   );
-}
+});

@@ -7,24 +7,34 @@ export function MathFormula({
   y,
   fontSize,
   color,
+  available,
 }: {
   value: string;
   x: number;
   y: number;
   fontSize: number;
   color: string;
+  available?: { width: number; height: number };
 }) {
-  const [rendered, setRendered] = useState<MathSvg | null>(null);
+  const [result, setResult] = useState<{
+    value: string;
+    rendered: MathSvg | null;
+  } | null>(null);
+  const rendered = result?.value === value ? result.rendered : null;
   useEffect(() => {
     let cancelled = false;
-    import("./mathSvg").then(({ renderMathSvg }) => {
-      try {
-        const next = renderMathSvg(value);
-        if (!cancelled) setRendered(next);
-      } catch {
-        if (!cancelled) setRendered(null);
-      }
-    });
+    import("./mathSvg")
+      .then(({ renderMathSvg }) => {
+        try {
+          const next = renderMathSvg(value);
+          if (!cancelled) setResult({ value, rendered: next });
+        } catch {
+          if (!cancelled) setResult({ value, rendered: null });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ value, rendered: null });
+      });
     return () => {
       cancelled = true;
     };
@@ -32,6 +42,7 @@ export function MathFormula({
   if (!rendered)
     return (
       <text
+        data-formula-pending={result?.value !== value ? "" : undefined}
         x={x}
         y={y}
         textAnchor="middle"
@@ -44,10 +55,17 @@ export function MathFormula({
       </text>
     );
   const [bx, by, bw, bh] = rendered.box;
-  const scale = fontSize / 1000;
+  const scale = available
+    ? Math.min(
+        fontSize / 1000,
+        available.width / Math.max(1, bw),
+        available.height / Math.max(1, bh),
+      )
+    : fontSize / 1000;
   return (
     <g
-      pointerEvents="none"
+      data-formula-size={scale * 1000}
+      pointerEvents={available ? "visiblePainted" : "none"}
       color={color}
       fill={color}
       transform={`translate(${x - (bw * scale) / 2} ${y - (bh * scale) / 2}) scale(${scale}) translate(${-bx} ${-by})`}

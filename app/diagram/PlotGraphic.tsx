@@ -1,146 +1,189 @@
+import { memo } from "react";
 import {
-  compileExpression,
   DEFAULT_PLOT,
   PLOT_COLORS,
   sampleFunction,
+  sampleParametric,
+  surfaceMesh,
 } from "./plotting";
-import type { PlotSettings } from "./types";
-export function PlotGraphic({
-  settings = DEFAULT_PLOT,
+import { axisTicks, validRange } from "./plotSampling";
+import type { PlotSettings, Point } from "./types";
+
+const round = (x: number) => +x.toFixed(4);
+const color = (index: number) => PLOT_COLORS[index % PLOT_COLORS.length];
+
+function Pie({ data, x, r }: { data: Point[]; x: number; r: number }) {
+  const total = data.reduce((sum, p) => sum + Math.max(0, p.y), 0);
+  let angle = -Math.PI / 2;
+  return data.map((p, i) => {
+    if (!total || p.y <= 0) return null;
+    const start = angle;
+    const sweep = (p.y / total) * 2 * Math.PI;
+    angle += sweep;
+    if (sweep >= 2 * Math.PI - 1e-10)
+      return <circle key={i} cx={x} cy={50} r={r} fill={color(i)} />;
+    return (
+      <path
+        key={i}
+        d={`M${x} 50L${x + r * Math.cos(start)} ${50 + r * Math.sin(start)}A${r} ${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x + r * Math.cos(angle)} ${50 + r * Math.sin(angle)}Z`}
+        fill={color(i)}
+        stroke="#fff"
+        strokeWidth={0.4}
+      />
+    );
+  });
+}
+
+/** Use an isotropic frame inside a resized plot. Circles remain circular and
+ * tick labels stay proportional even in a landscape or portrait chart. */
+export const PlotGraphic = memo(function PlotGraphic({
+  settings: s = DEFAULT_PLOT,
   id = "plot",
+  aspect = 1,
 }: {
   settings?: PlotSettings;
   id?: string;
+  aspect?: number;
 }) {
-  const s = settings;
-  const px = (x: number) => 8 + ((x - s.xMin) / (s.xMax - s.xMin)) * 84;
-  const py = (y: number) => 92 - ((y - s.yMin) / (s.yMax - s.yMin)) * 84;
-  const polygon = (points: { x: number; y: number }[]) =>
-    points.map((p) => `${px(p.x)},${py(p.y)}`).join(" ");
-  let surface: string[] = [];
-  if (s.kind === "surface") {
-    try {
-      const f = compileExpression(s.expressions[0] ?? "sin(x)*cos(y)");
-      const project = (x: number, y: number) => {
-        const z = f({ x, y });
-        return `${50 + (x - y) * 5},${58 + (x + y) * 2.4 - Math.max(-8, Math.min(8, z)) * 10}`;
-      };
-      for (let r = 0; r <= 20; r++) {
-        const fixed = -4 + r * 0.4;
-        surface.push(
-          Array.from({ length: 41 }, (_, k) =>
-            project(-4 + k * 0.2, fixed),
-          ).join(" "),
-        );
-        surface.push(
-          Array.from({ length: 41 }, (_, k) =>
-            project(fixed, -4 + k * 0.2),
-          ).join(" "),
-        );
-      }
-    } catch {
-      surface = [];
-    }
-  }
-  let parametric = "";
-  if (s.kind === "parametric") {
-    try {
-      const fx = compileExpression(s.expressions[0] ?? "cos(t)");
-      const fy = compileExpression(s.expressions[1] ?? "sin(t)");
-      parametric = polygon(
-        Array.from({ length: 361 }, (_, i) => ({
-          x: fx({ t: (i / 360) * Math.PI * 2 }),
-          y: fy({ t: (i / 360) * Math.PI * 2 }),
-        })),
-      );
-    } catch {
-      parametric = "";
-    }
-  }
-  let pieAngle = -Math.PI / 2;
-  const total = s.data.reduce((sum, p) => sum + Math.max(0, p.y), 0) || 1;
+  if (!validRange(s.xMin, s.xMax) || !validRange(s.yMin, s.yMax)) return null;
+  const ratio = Math.max(0.02, Math.min(50, aspect));
+  const frame = `scale(${1 / ratio} 1)`;
+  const w = 100 * ratio;
+  const scale = Math.min(1, ratio);
+  if (s.kind === "pie")
+    return (
+      <g transform={frame}>
+        <Pie data={s.data} x={w / 2} r={44 * scale} />
+      </g>
+    );
+  if (s.kind === "surface")
+    return (
+      <g transform={frame}>
+        <g
+          transform={`translate(${(w - 100 * scale) / 2} ${(100 - 100 * scale) / 2}) scale(${scale})`}
+        >
+          {surfaceMesh(s).map((line, i) => (
+            <polyline
+              key={i}
+              points={line.map((p) => round(p.x) + "," + round(p.y)).join(" ")}
+              fill="none"
+              stroke={color(i % 2)}
+              strokeWidth={0.42}
+              opacity={0.86}
+            />
+          ))}
+        </g>
+      </g>
+    );
+  const left = (s.numbers ? 11 : 3) * scale,
+    right = w - 4 * scale,
+    top = 4 * scale,
+    bottom = 100 - (s.numbers ? 10 : 3) * scale;
+  const px = (x: number) =>
+    round(left + ((x - s.xMin) / (s.xMax - s.xMin)) * (right - left));
+  const py = (y: number) =>
+    round(bottom - ((y - s.yMin) / (s.yMax - s.yMin)) * (bottom - top));
+  const points = (path: Point[]) =>
+    path.map((p) => `${px(p.x)},${py(p.y)}`).join(" ");
+  const xTicks = axisTicks(s.xMin, s.xMax, Math.max(3, Math.round(ratio * 6)));
+  const yTicks = axisTicks(s.yMin, s.yMax);
+  const baseline = Math.min(bottom, Math.max(top, py(0)));
+  const axisX = Math.min(right, Math.max(left, px(0)));
+  const paths =
+    s.kind === "function"
+      ? s.expressions.map((expr) => sampleFunction(expr, s))
+      : s.kind === "parametric"
+        ? [sampleParametric(s)]
+        : [];
+  const bw = Math.min(
+    9 * scale,
+    ((right - left) * 0.7) / Math.max(1, s.data.length),
+  );
   return (
-    <g>
+    <g transform={frame}>
       <defs>
         <clipPath id={`plot-clip-${id}`}>
-          <rect x="7" y="7" width="86" height="86" />
+          <rect
+            x={left - 0.3}
+            y={top - 0.3}
+            width={right - left + 0.6}
+            height={bottom - top + 0.6}
+          />
         </clipPath>
       </defs>
-      {s.kind !== "pie" && s.kind !== "surface" && (
-        <>
-          {s.grid &&
-            Array.from({ length: 11 }, (_, i) => (
-              <path
-                key={i}
-                d={`M${8 + i * 8.4} 8V92M8 ${8 + i * 8.4}H92`}
-                stroke="#e7e7e7"
-                strokeWidth=".2"
-                fill="none"
-              />
-            ))}
-          {s.axes && (
-            <>
-              <path
-                d={`M8 ${Math.max(8, Math.min(92, py(0)))}H92M${Math.max(8, Math.min(92, px(0)))} 8V92`}
-                stroke="#888"
-                strokeWidth=".4"
-                fill="none"
-              />
-              {s.numbers &&
-                Array.from({ length: 6 }, (_, i) => (
-                  <g key={i} fill="#888" fontFamily="Arial" fontSize="3.3">
-                    <text x={8 + i * 16.8} y={97} textAnchor="middle">
-                      {+(s.xMin + ((s.xMax - s.xMin) * i) / 5).toFixed(1)}
-                    </text>
-                    <text x="5" y={93 - i * 16.8} textAnchor="end">
-                      {+(s.yMin + ((s.yMax - s.yMin) * i) / 5).toFixed(1)}
-                    </text>
-                  </g>
-                ))}
-            </>
-          )}
-        </>
+      {s.grid && (
+        <g stroke="#dfe3ee" strokeWidth={0.26 * scale} fill="none">
+          {xTicks.map((t) => (
+            <path key={"x" + t.value} d={`M${px(t.value)} ${top}V${bottom}`} />
+          ))}
+          {yTicks.map((t) => (
+            <path key={"y" + t.value} d={`M${left} ${py(t.value)}H${right}`} />
+          ))}
+        </g>
       )}
-      <g
-        clipPath={
-          s.kind === "surface" || s.kind === "pie"
-            ? undefined
-            : `url(#plot-clip-${id})`
-        }
-      >
-        {s.kind === "function" &&
-          s.expressions.flatMap((expression, index) =>
-            sampleFunction(expression, s).map((points, k) => (
-              <polyline
-                key={`${index}-${k}`}
-                points={polygon(points)}
-                fill="none"
-                stroke={PLOT_COLORS[index % PLOT_COLORS.length]}
-                strokeWidth=".5"
-              />
-            )),
-          )}
-        {s.kind === "parametric" && (
-          <polyline
-            points={parametric}
-            fill="none"
-            stroke={PLOT_COLORS[0]}
-            strokeWidth=".5"
-          />
+      {s.axes && (
+        <path
+          d={`M${left} ${baseline}H${right}M${axisX} ${top}V${bottom}`}
+          fill="none"
+          stroke="#65718b"
+          strokeWidth={0.42 * scale}
+        />
+      )}
+      {s.numbers && (
+        <g
+          fill="#616b83"
+          fontFamily="Arial, sans-serif"
+          fontSize={3.25 * scale}
+        >
+          {xTicks.map((t) => (
+            <text
+              key={"x" + t.value}
+              x={px(t.value)}
+              y={bottom + 5.6 * scale}
+              textAnchor="middle"
+            >
+              {t.label}
+            </text>
+          ))}
+          {yTicks.map((t) => (
+            <text
+              key={"y" + t.value}
+              x={left - 1.7 * scale}
+              y={py(t.value) + 1.1 * scale}
+              textAnchor="end"
+            >
+              {t.label}
+            </text>
+          ))}
+        </g>
+      )}
+      <g clipPath={`url(#plot-clip-${id})`}>
+        {paths.flatMap((segments, i) =>
+          segments.map((segment, k) => (
+            <polyline
+              key={i + "-" + k}
+              points={points(segment)}
+              fill="none"
+              stroke={color(i)}
+              strokeWidth={0.78 * scale}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          )),
         )}
-        {(s.kind === "line" || s.kind === "area") && (
+        {(s.kind === "line" || s.kind === "area") && s.data.length > 0 && (
           <>
             {s.kind === "area" && (
               <polygon
-                points={`${px(s.data[0]?.x ?? 0)},${py(0)} ${polygon(s.data)} ${px(s.data[s.data.length - 1]?.x ?? 0)},${py(0)}`}
-                fill="#448dc433"
+                points={`${px(s.data[0].x)},${baseline} ${points(s.data)} ${px(s.data.at(-1)!.x)},${baseline}`}
+                fill={color(0) + "30"}
               />
             )}
             <polyline
-              points={polygon(s.data)}
+              points={points(s.data)}
               fill="none"
-              stroke={PLOT_COLORS[1]}
-              strokeWidth=".5"
+              stroke={color(0)}
+              strokeWidth={0.72 * scale}
             />
           </>
         )}
@@ -150,55 +193,25 @@ export function PlotGraphic({
               key={i}
               cx={px(p.x)}
               cy={py(p.y)}
-              r=".8"
-              fill={PLOT_COLORS[1]}
+              r={1.1 * scale}
+              fill={color(0)}
             />
           ))}
         {s.kind === "bar" &&
-          s.data.map((p, i) => (
-            <rect
-              key={i}
-              x={px(p.x) - 2.5}
-              y={Math.min(py(0), py(p.y))}
-              width="5"
-              height={Math.abs(py(0) - py(p.y))}
-              fill={PLOT_COLORS[i % PLOT_COLORS.length]}
-            />
-          ))}
-        {s.kind === "pie" &&
           s.data.map((p, i) => {
-            const start = pieAngle;
-            const sweep = (Math.max(0, p.y) / total) * Math.PI * 2;
-            pieAngle += sweep;
-            return sweep >= Math.PI * 2 - 0.001 ? (
-              <circle
+            const y = Math.max(top, Math.min(bottom, py(p.y)));
+            return (
+              <rect
                 key={i}
-                cx="50"
-                cy="50"
-                r="42"
-                fill={PLOT_COLORS[i % 6]}
-              />
-            ) : (
-              <path
-                key={i}
-                d={`M50 50L${50 + 42 * Math.cos(start)} ${50 + 42 * Math.sin(start)}A42 42 0 ${sweep > Math.PI ? 1 : 0} 1 ${50 + 42 * Math.cos(pieAngle)} ${50 + 42 * Math.sin(pieAngle)}Z`}
-                fill={PLOT_COLORS[i % 6]}
-                stroke="white"
-                strokeWidth=".4"
+                x={px(p.x) - bw / 2}
+                y={Math.min(baseline, y)}
+                width={bw}
+                height={Math.abs(y - baseline)}
+                fill={color(i)}
               />
             );
           })}
-        {surface.map((points, i) => (
-          <polyline
-            key={i}
-            points={points}
-            fill="none"
-            stroke={PLOT_COLORS[i % 2 ? 1 : 4]}
-            strokeWidth=".25"
-            opacity=".9"
-          />
-        ))}
       </g>
     </g>
   );
-}
+});

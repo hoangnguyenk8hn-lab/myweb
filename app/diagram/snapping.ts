@@ -122,21 +122,76 @@ export function collectSnapTargets(
   ];
 }
 
+// A scene is immutable for the lifetime of a gesture. Build the spatial
+// index on first use and release it when the corresponding scene is collected.
+const CELL = 24;
+type TargetIndex = { cells: Map<string, number[]>; radius: number };
+const indexes = new WeakMap<SnapTarget[], TargetIndex>();
+
+function nearby(targets: SnapTarget[], point: Point, zoom: number) {
+  if (targets.length < 64) return targets;
+  let index = indexes.get(targets);
+  if (!index) {
+    const cells = new Map<string, number[]>();
+    let radius = 0;
+    targets.forEach(({ point, radius: r }, i) => {
+      const key = Math.floor(point.x / CELL) + "," + Math.floor(point.y / CELL);
+      const cell = cells.get(key);
+      if (cell) cell.push(i);
+      else cells.set(key, [i]);
+      radius = Math.max(radius, r ?? 0);
+    });
+    index = { cells, radius };
+    indexes.set(targets, index);
+  }
+  const tolerance = Math.max(7 / zoom, index.radius + 2 / zoom);
+  const left = Math.floor((point.x - tolerance) / CELL);
+  const top = Math.floor((point.y - tolerance) / CELL);
+  const right = Math.floor((point.x + tolerance) / CELL);
+  const bottom = Math.floor((point.y + tolerance) / CELL);
+  // A scan is cheaper for very small zoom levels and avoids unbounded
+  // loops for inputs outside the editor's finite coordinate range.
+  if (
+    ![left, top, right, bottom].every(Number.isSafeInteger) ||
+    (right - left + 1) * (bottom - top + 1) > Math.min(512, targets.length)
+  )
+    return targets;
+  const indices: number[] = [];
+  for (let x = left; x <= right; x++)
+    for (let y = top; y <= bottom; y++) {
+      const bucket = index.cells.get(x + "," + y);
+      if (bucket) for (const i of bucket) indices.push(i);
+    }
+  // Ties keep the same scene-order priority across bucket boundaries.
+  return indices.sort((a, b) => a - b).map((i) => targets[i]);
+}
+
 /** Hit tolerance is measured in screen pixels; a target always supplies both coordinates. */
 export function nearestSnapTarget(
   point: Point,
   targets: SnapTarget[],
-  excluded: string[] = [],
+  excluded: string[] | ReadonlySet<string> = [],
   zoom = 1,
   ownIntersectionId?: string,
+  snapShapes = true,
 ): SnapTarget | null {
+  const skip = Array.isArray(excluded) ? new Set(excluded) : excluded;
   let closest: SnapTarget | null = null,
     best = Infinity;
-  for (const target of targets) {
+  for (const target of nearby(targets, point, zoom)) {
+    // Explicit construction points and intersection marks stay usable
+    // even if automatic shape alignment is disabled.
     if (
+      !snapShapes &&
+      target.kind !== "point" &&
+      target.kind !== "intersection"
+    )
+      continue;
+    if (
+      skip.size &&
       target.ids.some(
         (id) =>
-          excluded.includes(id) &&
+          skip.has(id) &&
           !(target.kind === "intersection" && id === ownIntersectionId),
       )
     )
@@ -156,6 +211,61 @@ export function nearestSnapTarget(
     }
   }
   return closest;
+}
+
+type Guide = { value: number; id: string; order: number };
+const guideCache = new WeakMap<DiagramElement[], Record<"x" | "y", Guide[]>>();
+function guideIndex(elements: DiagramElement[]) {
+  let index = guideCache.get(elements);
+  if (!index) {
+    const x: Guide[] = [],
+      y: Guide[] = [];
+    for (const e of elements) {
+      if (LINE_TYPES.has(e.type)) continue;
+      const box = worldBounds(e);
+      for (const t of [0, 0.5, 1]) {
+        x.push({ id: e.id, value: box.x + box.width * t, order: x.length });
+        y.push({ id: e.id, value: box.y + box.height * t, order: y.length });
+      }
+    }
+    const compare = (a: Guide, b: Guide) => a.value - b.value;
+    index = { x: x.sort(compare), y: y.sort(compare) };
+    guideCache.set(elements, index);
+  }
+  return index;
+}
+function nearestGuide(
+  guides: Guide[],
+  coord: number,
+  radius: number,
+  skip: ReadonlySet<string>,
+) {
+  let lo = 0,
+    hi = guides.length;
+  while (lo < hi) {
+    const m = (lo + hi) >>> 1;
+    if (guides[m].value < coord - radius) lo = m + 1;
+    else hi = m;
+  }
+  let best: Guide | undefined,
+    distance = radius;
+  for (
+    let i = lo;
+    i < guides.length && guides[i].value <= coord + distance;
+    i++
+  ) {
+    const guide = guides[i],
+      delta = Math.abs(guide.value - coord);
+    if (skip.has(guide.id)) continue;
+    if (
+      delta < distance ||
+      (delta === distance && best && guide.order < best.order)
+    ) {
+      best = guide;
+      distance = delta;
+    }
+  }
+  return best?.value;
 }
 
 export type SceneSnapResult = {
@@ -194,37 +304,23 @@ export function snapPointToScene(
   let y = gridEnabled ? Math.round(point.y / grid.size) * grid.size : point.y;
   const guides: { x?: number; y?: number } = {};
 
-  if (grid.snapShapes) {
-    let dx = 6 / Math.max(zoom, 1e-6);
-    let dy = 6 / Math.max(zoom, 1e-6);
-    for (const element of elements) {
-      if (excluded.includes(element.id) || LINE_TYPES.has(element.type)) continue;
-      const box = worldBounds(element);
-      for (const value of [box.x, box.x + box.width / 2, box.x + box.width]) {
-        const distance = Math.abs(point.x - value);
-        if (distance < dx) {
-          dx = distance;
-          x = value;
-          guides.x = value;
-        }
-      }
-      for (const value of [box.y, box.y + box.height / 2, box.y + box.height]) {
-        const distance = Math.abs(point.y - value);
-        if (distance < dy) {
-          dy = distance;
-          y = value;
-          guides.y = value;
-        }
-      }
-    }
+  const skip = new Set(excluded);
+  if (grid.snapShapes !== false) {
+    const index = guideIndex(elements);
+    const radius = 6 / Math.max(zoom, 1e-6);
+    const gx = nearestGuide(index.x, point.x, radius, skip);
+    const gy = nearestGuide(index.y, point.y, radius, skip);
+    if (gx !== undefined) guides.x = x = gx;
+    if (gy !== undefined) guides.y = y = gy;
   }
 
   const target = nearestSnapTarget(
     point,
     targets,
-    excluded,
+    skip,
     zoom,
     ownIntersectionId,
+    grid.snapShapes,
   );
   if (target) {
     x = target.point.x;
@@ -242,12 +338,22 @@ export function translationSnap(
   targets: SnapTarget[],
   excluded: string[],
   zoom = 1,
+  snapShapes = true,
 ) {
+  const skip = new Set(excluded);
   let closest: { target: SnapTarget; shift: Point } | null = null,
     best = Infinity;
   for (const source of sources) {
+    if (best === 0) break;
     const moved = { x: source.point.x + delta.x, y: source.point.y + delta.y };
-    const target = nearestSnapTarget(moved, targets, excluded, zoom);
+    const target = nearestSnapTarget(
+      moved,
+      targets,
+      skip,
+      zoom,
+      undefined,
+      snapShapes,
+    );
     if (!target) continue;
     const dx = target.point.x - moved.x,
       dy = target.point.y - moved.y;

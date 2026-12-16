@@ -1,5 +1,5 @@
-import type { DiagramDocument, DiagramElement, Point } from "./types";
-import { FIXED_ASPECT_SHAPES, shapePath } from "./shapes";
+import type { DiagramElement, Point } from "./types";
+import { shapePath } from "./shapes";
 import {
   boxCorners,
   IDENTITY,
@@ -10,6 +10,13 @@ import {
   type Bounds,
   type Matrix,
 } from "./pathBounds";
+export const DEFAULT_POINT_SIZE = 0.4;
+export const isPointElement = (e: DiagramElement) =>
+  e.type === "point" || e.shape === "point";
+export function pointRadius(e: DiagramElement) {
+  return Math.max(0.1, Math.min(2, e.pointSize ?? DEFAULT_POINT_SIZE)) * 4;
+}
+
 export const LINE_TYPES = new Set(["line", "arrow", "curve", "curved-arrow"]);
 export const TEXT_TYPES = new Set(["text", "plain-text", "boxed-text"]);
 export const isCurve = (e: DiagramElement) =>
@@ -68,45 +75,6 @@ export function curvePoint(e: DiagramElement, t: number): Point {
     x: e.x + 3 * u * u * t * a.x + 3 * u * t * t * b.x + t * t * t * e.width,
     y: e.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t * t * t * e.height,
   };
-}
-
-/** Move an endpoint with its tangent handle; the opposite tangent stays put.
- * Controls are stored relative to the start, so moving the start also rebases
- * the far handle. Compensate the pivot to preserve rotated/skewed geometry. */
-export function moveLineEndpoint(
-  e: DiagramElement,
-  index: number,
-  target: Point,
-): DiagramElement {
-  if (e.points && e.points.length >= 2)
-    return moveLineVertex(e, index ? e.points.length - 1 : 0, target);
-  const point = localPoint(target, e);
-  const dx = point.x - e.x - (index ? e.width : 0);
-  const dy = point.y - e.y - (index ? e.height : 0);
-  const [a, b] = curveControls(e);
-  const next =
-    index === 0
-      ? {
-          ...e,
-          x: e.x + dx,
-          y: e.y + dy,
-          width: e.width - dx,
-          height: e.height - dy,
-          fromId: undefined,
-        }
-      : { ...e, width: e.width + dx, height: e.height + dy, toId: undefined };
-  if (isCurve(e)) {
-    next.control1 = { ...a };
-    next.control2 = {
-      x: b.x + (index ? dx : -dx),
-      y: b.y + (index ? dy : -dy),
-    };
-  }
-  const pivot = center(next),
-    placed = worldPoint(pivot, e);
-  next.x += placed.x - pivot.x;
-  next.y += placed.y - pivot.y;
-  return next;
 }
 
 export function pointsBox(points: Point[]) {
@@ -261,47 +229,6 @@ export function movePolygonPoint(
   return next;
 }
 
-/** Fit the painted geometry to a drag rectangle. The initial visible corner
- * remains fixed even when the canonical palette path contains whitespace. */
-export function drawElement(
-  e: DiagramElement,
-  start: Point,
-  end: Point,
-  square = false,
-): DiagramElement {
-  let dx = end.x - start.x,
-    dy = end.y - start.y;
-  if (LINE_TYPES.has(e.type)) {
-    if (square) {
-      const r = Math.hypot(dx, dy),
-        a = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI) / 4;
-      dx = Math.cos(a) * r;
-      dy = Math.sin(a) * r;
-    }
-    return { ...e, ...start, width: dx, height: dy };
-  }
-  const base = {
-    ...e,
-    x: 0,
-    y: 0,
-    width: 100,
-    height: 100,
-    rotation: 0,
-    skewX: 0,
-  };
-  const b = sceneBounds(base);
-  let sx = Math.max(0.01, Math.abs(dx)) / Math.max(b.width, 0.01);
-  let sy = Math.max(0.01, Math.abs(dy)) / Math.max(b.height, 0.01);
-  if (square || FIXED_ASPECT_SHAPES.has(elementShapeId(e)))
-    sx = sy = Math.max(sx, sy);
-  return {
-    ...base,
-    x: start.x - (dx < 0 ? b.x + b.width : b.x) * sx,
-    y: start.y - (dy < 0 ? b.y + b.height : b.y) * sy,
-    width: 100 * sx,
-    height: 100 * sy,
-  };
-}
 export function linePath(e: DiagramElement) {
   if (e.points && e.points.length >= 2) {
     const points = lineVertices(e);
@@ -319,37 +246,6 @@ export function linePath(e: DiagramElement) {
   }
   const p = absolutePoints(e);
   return p.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ");
-}
-export function resolveElement(
-  e: DiagramElement,
-  doc: DiagramDocument,
-): DiagramElement {
-  if (!e.fromId && !e.toId) return e;
-  const from = doc.elements.find((n) => n.id === e.fromId),
-    to = doc.elements.find((n) => n.id === e.toId);
-  let start = from ? center(from) : { x: e.x, y: e.y },
-    end = to ? center(to) : { x: e.x + e.width, y: e.y + e.height };
-  const anchor = (node: DiagramElement, towards: Point) => {
-    const c = center(node);
-    const dx = towards.x - c.x,
-      dy = towards.y - c.y;
-    const pad = TEXT_TYPES.has(node.type) ? 4 : 1;
-    const k =
-      1 /
-      Math.max(
-        Math.abs(dx) / (Math.abs(node.width) / 2 + pad),
-        Math.abs(dy) / (Math.abs(node.height) / 2 + pad),
-        0.0001,
-      );
-    return { x: c.x + dx * k, y: c.y + dy * k };
-  };
-  const originalStart = start;
-  if (from) start = anchor(from, end);
-  if (to) end = anchor(to, originalStart);
-  let next = e;
-  if (from) next = moveLineEndpoint(next, 0, start);
-  if (to) next = moveLineEndpoint(next, 1, end);
-  return { ...next, fromId: e.fromId, toId: e.toId };
 }
 export function elementShapeId(e: DiagramElement) {
   return (
@@ -415,75 +311,19 @@ function geometryBounds(e: DiagramElement, transform: Matrix): Bounds {
 }
 /** Bounds in the element's unrotated coordinate system (single selection). */
 export function sceneBounds(e: DiagramElement): Bounds {
+  if (isPointElement(e)) {
+    const r = pointRadius(e);
+    return { x: e.x - r, y: e.y - r, width: r * 2, height: r * 2 };
+  }
   return geometryBounds(e, IDENTITY);
 }
 /** Axis-aligned canvas bounds after rotation/skew (groups and marquee). */
 export function worldBounds(e: DiagramElement): Bounds {
+  // Move snapping anchors a point by its coordinate, independent of the marker.
+  if (isPointElement(e)) return { x: e.x, y: e.y, width: 0, height: 0 };
   return geometryBounds(e, elementMatrix(e));
 }
 
-/** Resize the visible bounds without changing the existing SVG coordinate model.
- * A single shape keeps the opposite handle fixed in its own coordinate system.
- * A group is scaled in canvas coordinates, including rotated/skewed members. */
-export function resizeElements(
-  elements: DiagramElement[],
-  from: Bounds,
-  to: Bounds,
-  local = elements.length === 1,
-): DiagramElement[] {
-  const sx = to.width / Math.max(from.width, 1e-8),
-    sy = to.height / Math.max(from.height, 1e-8);
-  return elements.map((e) => {
-    let scaleX = sx,
-      scaleY = sy,
-      next: DiagramElement;
-    if (local) {
-      next = {
-        ...e,
-        x: to.x + (e.x - from.x) * sx,
-        y: to.y + (e.y - from.y) * sy,
-        width: e.width * sx,
-        height: e.height * sy,
-      };
-      const pivot = center(next),
-        placed = worldPoint(pivot, e);
-      next.x += placed.x - pivot.x;
-      next.y += placed.y - pivot.y;
-    } else {
-      const [a, b, c, d] = elementMatrix(e),
-        angle = Math.atan2(sy * b, sx * a);
-      scaleX = Math.hypot(sx * a, sy * b);
-      scaleY = (sx * sy) / scaleX;
-      const skew =
-          (Math.cos(angle) * sx * c + Math.sin(angle) * sy * d) / scaleY,
-        pivot = center(e);
-      next = {
-        ...e,
-        width: e.width * scaleX,
-        height: e.height * scaleY,
-        rotation: (angle * 180) / Math.PI,
-        skewX: (Math.atan(skew) * 180) / Math.PI,
-        x: to.x + (pivot.x - from.x) * sx - (e.width * scaleX) / 2,
-        y: to.y + (pivot.y - from.y) * sy - (e.height * scaleY) / 2,
-      };
-    }
-    const controls = isCurve(e) ? curveControls(e) : [e.control1, e.control2];
-    if (controls[0])
-      next.control1 = { x: controls[0].x * scaleX, y: controls[0].y * scaleY };
-    if (controls[1])
-      next.control2 = { x: controls[1].x * scaleX, y: controls[1].y * scaleY };
-    return next;
-  });
-}
-export function within(p: Point, e: DiagramElement, padding = 0) {
-  const b = sceneBounds(e);
-  return (
-    p.x >= b.x - padding &&
-    p.x <= b.x + b.width + padding &&
-    p.y >= b.y - padding &&
-    p.y <= b.y + b.height + padding
-  );
-}
 export function localPoint(p: Point, e: DiagramElement) {
   const c = center(e),
     a = (-e.rotation * Math.PI) / 180;

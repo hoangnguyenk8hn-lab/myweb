@@ -1,5 +1,6 @@
 import { renderMathSvg } from "./mathSvg";
 import { makeElement } from "./currentDocument";
+import { MAX_ELEMENTS, MAX_PATH_POINTS } from "./documentIO";
 import { boxCorners, pointBounds, type Bounds } from "./pathBounds";
 import { drawElement, pointsBox, worldBounds } from "./sceneGeometry";
 import {
@@ -153,6 +154,8 @@ export function parseTikz(source: string) {
   let xUnit = TIKZ_CM,
     yUnit = TIKZ_CM,
     scale = 1,
+    xScale = 1,
+    yScale = 1,
     totalPoints = 0;
   const globalStyle: string[] = [];
   let clip: Bounds | undefined;
@@ -162,18 +165,30 @@ export function parseTikz(source: string) {
       throw new Error("This picture contains too many coordinates.");
     const named = names.get(spec);
     if (named) return { ...named };
+    // TikZ polar coordinates use mathematical angles. Flip the vertical
+    // component only once and preserve explicit dimensions on each axis.
+    const polar = /^([-+]?(?:\d+\.?\d*|\.\d+))\s*:\s*(.+)$/.exec(spec);
+    if (polar) {
+      const radians = (Number(polar[1]) * Math.PI) / 180;
+      const radii = polar[2].split(/\s+and\s+/);
+      if (!Number.isFinite(radians) || radii.length > 2)
+        throw new Error("Invalid polar coordinate.");
+      const rx = length(radii[0], xUnit) * scale * xScale;
+      const ry = length(radii[1] ?? radii[0], yUnit) * scale * yScale;
+      return { x: rx * Math.cos(radians), y: -ry * Math.sin(radians) };
+    }
     if (namePattern.test(spec))
       throw new Error("Unknown coordinate “" + spec + "”.");
     const xy = spec.split(",");
     if (xy.length !== 2)
       throw new Error("Expected a named point or Cartesian (x,y) coordinate.");
     return {
-      x: length(xy[0], xUnit) * scale,
-      y: -length(xy[1], yUnit) * scale,
+      x: length(xy[0], xUnit) * scale * xScale,
+      y: -length(xy[1], yUnit) * scale * yScale,
     };
   };
   const add = (element: DiagramElement) => {
-    if (elements.length >= 1500)
+    if (elements.length >= MAX_ELEMENTS)
       throw new Error("A drawing can contain up to 1,500 objects.");
     if (clip) {
       const b = worldBounds(element),
@@ -212,7 +227,7 @@ export function parseTikz(source: string) {
     const labels: DiagramElement[] = [];
     const readLabels = () => {
       while (r.match(/^node\b/)) {
-        if (labels.length + elements.length >= 1500)
+        if (labels.length + elements.length >= MAX_ELEMENTS)
           throw new Error("Too many labels.");
         labels.push(nodeAt(r, last, r.options()));
       }
@@ -241,9 +256,10 @@ export function parseTikz(source: string) {
           .trim()
           .split(/\s+and\s+/);
       if (radii.length > 2) throw new Error("Expected one or two radii.");
-      const rx = length(radii[0], Math.abs(xUnit)) * Math.abs(scale);
+      const rx = length(radii[0], Math.abs(xUnit)) * Math.abs(scale * xScale);
       const ry =
-        length(radii[1] ?? radii[0], Math.abs(yUnit)) * Math.abs(scale);
+        length(radii[1] ?? radii[0], Math.abs(yUnit)) *
+        Math.abs(scale * yScale);
       if (rx <= 0 || ry <= 0) throw new Error("Radii must be positive.");
       e = drawElement(
         makeElement(rx === ry ? "shape:circle" : "shape:ellipse", 0, 0),
@@ -267,15 +283,27 @@ export function parseTikz(source: string) {
     } else {
       const points = [startPoint];
       let closed = false;
-      while (r.take("--")) {
-        if (r.take("cycle")) {
+      let origin = startPoint;
+      while (true) {
+        const join = r.match(/^(--|\|-|-\|)/)?.[0];
+        if (!join) break;
+        if (join === "--" && r.take("cycle")) {
           closed = true;
           break;
         }
-        last = coordinate();
+        const relative = r.match(/^\+\+?/)?.[0];
+        const p = coordinate();
+        const next = relative ? { x: origin.x + p.x, y: origin.y + p.y } : p;
+        if (relative !== "+") origin = next;
+        if (join !== "--") {
+          const corner =
+            join === "-|" ? { x: next.x, y: last.y } : { x: last.x, y: next.y };
+          if (last.x !== next.x && last.y !== next.y) points.push(corner);
+        }
+        last = next;
         points.push(last);
         readLabels();
-        if (points.length > 5000)
+        if (points.length > MAX_PATH_POINTS)
           throw new Error("A path can contain up to 5,000 vertices.");
       }
       if (points.length < 2)
@@ -311,6 +339,8 @@ export function parseTikz(source: string) {
       throw new Error(
         "Arrowheads are supported on open lines and Bézier curves.",
       );
+    if (paint.startHead !== "none" || paint.endHead !== "none")
+      e.type = e.type === "curve" ? "curved-arrow" : "arrow";
     e.style = paint.style;
     e.startHead = paint.startHead;
     e.endHead = paint.endHead;
@@ -333,7 +363,19 @@ export function parseTikz(source: string) {
           else yUnit = unit;
         } else if (key === "scale" && /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(value))
           scale *= Number(value);
-        else globalStyle.push(option);
+        else if (
+          (key === "xscale" || key === "yscale") &&
+          /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(value)
+        ) {
+          if (key === "xscale") xScale *= Number(value);
+          else yScale *= Number(value);
+        } else globalStyle.push(option);
+        if (
+          ![xUnit, yUnit, scale, xScale, yScale].every(
+            (v) => Number.isFinite(v) && v !== 0 && Math.abs(v) <= 1e5,
+          )
+        )
+          throw new Error("Invalid picture scale.");
       }
     }
     while (true) {

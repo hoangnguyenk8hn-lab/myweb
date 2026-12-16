@@ -1,5 +1,9 @@
 "use client";
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type { ArrowHead, DiagramElement } from "./types";
 import {
   ellipseArcAngles,
@@ -10,6 +14,7 @@ import {
   shapePath,
 } from "./shapes";
 import {
+  acceptsLabel,
   absolutePoints,
   center,
   linePoint,
@@ -93,6 +98,132 @@ function directEllipseArcPath(element: DiagramElement) {
   return `M${a.x} ${a.y}A${(Math.abs(element.width) * geometry.rx) / 100} ${(Math.abs(element.height) * geometry.ry) / 100} 0 ${sweep > 180 ? 1 : 0} 1 ${b.x} ${b.y}`;
 }
 
+let measurement: CanvasRenderingContext2D | null = null;
+// Text boxes and captions use the same font metrics at the document scale.
+export function measuredTextWidth(e: DiagramElement, lines: string[]) {
+  if (typeof document === "undefined") return 0;
+  measurement ??= document.createElement("canvas").getContext("2d");
+  const context = measurement;
+  if (!context) return 0;
+  context.font = `${e.bold ? "bold " : ""}${e.italic ? "italic " : ""}${e.fontSize ?? 17}px ${e.fontFamily ?? "Arial"}`;
+  return lines.reduce(
+    (max, line) => Math.max(max, context.measureText(line).width),
+    0,
+  );
+}
+function DrawingLabel({ element: e }: { element: DiagramElement }) {
+  const attached = acceptsLabel(e);
+  const box = attached ? sceneBounds(e) : e;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const math = (e.textMode ?? (e.type === "text" ? "math" : "text")) === "math";
+  const diamond = e.shape === "diamond" || e.shape === "decision";
+  const available = attached
+    ? {
+        width: box.width * (diamond ? 0.64 : 0.84),
+        height: box.height * (diamond ? 0.44 : 0.78),
+      }
+    : undefined;
+  const lines = (e.text ?? "").split("\n");
+  let size = e.fontSize ?? 17;
+  if (available && !math) {
+    const width = Math.max(1, measuredTextWidth(e, lines));
+    size *= Math.min(
+      1,
+      available.width / width,
+      available.height / (size * 1.2 * lines.length),
+    );
+  }
+  const color = e.textColor ?? "#222222";
+  return (
+    <g data-node-label="" data-x={x} data-y={y} data-size={size}>
+      {math ? (
+        <MathFormula
+          value={e.text ?? ""}
+          x={x}
+          y={y}
+          color={color}
+          fontSize={size}
+          available={available}
+        />
+      ) : (
+        <text
+          x={x}
+          y={y - (lines.length - 1) * size * 0.6}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={color}
+          fontSize={size}
+          fontFamily={e.fontFamily ?? "Arial"}
+          fontWeight={e.bold ? 700 : 400}
+          fontStyle={e.italic ? "italic" : "normal"}
+          xmlSpace="preserve"
+        >
+          {lines.map((line, i) => (
+            <tspan x={x} dy={i ? size * 1.2 : 0} key={i}>
+              {line}
+            </tspan>
+          ))}
+        </text>
+      )}
+    </g>
+  );
+}
+
+function PlacedImage({ element: e }: { element: DiagramElement }) {
+  const [href, setHref] = useState<string | null | undefined>();
+  useEffect(() => {
+    let active = true;
+    void resolveImageAsset(e.imageHref)
+      .then((url) => {
+        if (active) setHref(url);
+      })
+      .catch(() => {
+        if (active) setHref(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [e.imageHref]);
+  return (
+    <>
+      <image
+        href={href ?? undefined}
+        data-image-asset={e.imageHref}
+        x={e.x}
+        y={e.y}
+        width={e.width}
+        height={e.height}
+        preserveAspectRatio="none"
+        onError={() => setHref(null)}
+      />
+      {href === null && (
+        <g data-image-error="" aria-label="Thiếu ảnh gốc" pointerEvents="none">
+          <rect
+            x={e.x}
+            y={e.y}
+            width={e.width}
+            height={e.height}
+            fill="#fff5ed"
+            stroke="#cb5932"
+            strokeDasharray="6 3"
+          />
+          <text
+            x={e.x + e.width / 2}
+            y={e.y + e.height / 2}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={Math.min(16, e.width / 8, e.height / 2)}
+            fill="#ae4726"
+          >
+            Thiếu ảnh gốc
+          </text>
+        </g>
+      )}
+    </>
+  );
+}
+
 export function SceneElement({
   element: e,
   onPointerDown,
@@ -107,26 +238,6 @@ export function SceneElement({
   onDoubleClick?: (element: DiagramElement) => void;
   interactive?: boolean;
 }) {
-  const [resolvedImageHref, setResolvedImageHref] = useState<string | null>(
-    e.type === "image" && e.imageHref?.startsWith("data:") ? e.imageHref : null,
-  );
-  useEffect(() => {
-    let active = true;
-    if (e.type !== "image") {
-      setResolvedImageHref(null);
-      return;
-    }
-    void resolveImageAsset(e.imageHref)
-      .then((href) => {
-        if (active) setResolvedImageHref(href);
-      })
-      .catch(() => {
-        if (active) setResolvedImageHref(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [e.type, e.imageHref]);
   const s = e.style,
     c = center(e),
     b = sceneBounds(e),
@@ -150,8 +261,12 @@ export function SceneElement({
   };
   const transform = elementTransform(e);
   const markerSize = markerDimension(e, "mid");
-  const startHead = isRightAngleMarker(e.startHead) ? "none" : e.startHead ?? "none";
-  const endHead = isRightAngleMarker(e.endHead) ? "none" : e.endHead ?? "none";
+  const startHead = isRightAngleMarker(e.startHead)
+    ? "none"
+    : (e.startHead ?? "none");
+  const endHead = isRightAngleMarker(e.endHead)
+    ? "none"
+    : (e.endHead ?? "none");
   // Construction marks and user-selected Tail/Head marks are independent.
   // Keep right-angle heads out of SVG markerStart/markerEnd so Line does not
   // become Arrow, then draw each corner at its own position and marker size.
@@ -270,14 +385,8 @@ export function SceneElement({
           d={d}
           {...common}
           fill="none"
-          markerStart={
-            hasArrowHead(startHead)
-              ? `url(#tail-${id})`
-              : undefined
-          }
-          markerEnd={
-            hasArrowHead(endHead) ? `url(#head-${id})` : undefined
-          }
+          markerStart={hasArrowHead(startHead) ? `url(#tail-${id})` : undefined}
+          markerEnd={hasArrowHead(endHead) ? `url(#head-${id})` : undefined}
           mask={(e.breakSize ?? 0) > 0 ? `url(#break-${id})` : undefined}
         />
         {rightAngles.map(({ decoration, size, key }) => (
@@ -353,56 +462,21 @@ export function SceneElement({
             />
           )
         )}
-        {(e.textMode ?? (e.type === "text" ? "math" : "text")) === "math" ? (
-          <MathFormula
-            value={e.text ?? ""}
-            x={c.x}
-            y={c.y}
-            fontSize={e.fontSize ?? 17}
-            color={e.textColor ?? "#222222"}
-          />
-        ) : (
-          <text
-            x={c.x}
-            y={
-              c.y -
-              ((e.text ?? "").split("\n").length - 1) * (e.fontSize ?? 17) * 0.6
-            }
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={e.textColor ?? "#222222"}
-            fontSize={e.fontSize ?? 17}
-            fontFamily={e.fontFamily ?? "Arial"}
-            fontWeight={e.bold ? 700 : 400}
-            fontStyle={e.italic ? "italic" : "normal"}
-          >
-            {(e.text ?? "").split("\n").map((line, i) => (
-              <tspan x={c.x} dy={i ? (e.fontSize ?? 17) * 1.2 : 0} key={i}>
-                {line}
-              </tspan>
-            ))}
-          </text>
-        )}
+        <DrawingLabel element={e} />
       </>
     );
   } else if (e.type === "image")
-    content = (
-      <image
-        href={resolvedImageHref ?? undefined}
-        data-image-asset={e.imageHref}
-        x={e.x}
-        y={e.y}
-        width={e.width}
-        height={e.height}
-        preserveAspectRatio="none"
-      />
-    );
+    content = <PlacedImage key={e.imageHref} element={e} />;
   else if (e.type === "plot")
     content = (
       <g
         transform={`translate(${e.x} ${e.y}) scale(${e.width / 100} ${e.height / 100})`}
       >
-        <PlotGraphic settings={e.plot} id={id} />
+        <PlotGraphic
+          settings={e.plot}
+          id={id}
+          aspect={Math.abs(e.width / (e.height || 1))}
+        />
       </g>
     );
   else if (["polyline", "polycurve", "freehand"].includes(e.type)) {
@@ -519,19 +593,20 @@ export function SceneElement({
     >
       <PaintDefinition paint={s.fillPaint} id={paintId} bounds={b} />
       {content}
+      {acceptsLabel(e) && e.text && <DrawingLabel element={e} />}
       {interactive &&
         (TEXT_TYPES.has(e.type) || e.type === "image" || e.type === "plot") && (
-        <rect
-          x={b.x}
-          y={b.y}
-          width={Math.max(b.width, 8)}
-          height={Math.max(b.height, 8)}
-          fill="transparent"
-          stroke="none"
-          pointerEvents="all"
-          data-hit-area
-        />
-      )}
+          <rect
+            x={b.x}
+            y={b.y}
+            width={Math.max(b.width, 8)}
+            height={Math.max(b.height, 8)}
+            fill="transparent"
+            stroke="none"
+            pointerEvents="all"
+            data-hit-area
+          />
+        )}
     </g>
   );
 }

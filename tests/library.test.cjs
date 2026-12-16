@@ -1,0 +1,280 @@
+require("./register-ts.cjs");
+const assert = require("node:assert/strict");
+const { test, beforeEach } = require("node:test");
+const { IDBFactory } = require("fake-indexeddb");
+const {
+  blankDocument,
+  makeElement,
+  isDrawableTool,
+} = require("../app/diagram/currentDocument.ts");
+const { validDocument, loadDocument } = require("../app/diagram/documentIO.ts");
+const {
+  startLibrary,
+  listDrawings,
+  createDrawing,
+  saveDrawing,
+  openDrawing,
+  getVersion,
+  archiveDrawing,
+  MAX_VERSIONS,
+} = require("../app/diagram/drawingStore.ts");
+const { DrawingWriter } = require("../app/diagram/drawingWriter.ts");
+const draft = (title = "A", width = 700) => ({
+  title,
+  document: {
+    ...blankDocument(),
+    width,
+    elements: [makeElement("shape:circle", 10, 20)],
+  },
+});
+const start = () => startLibrary(draft, () => null);
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+});
+
+test("first launch is atomic even when two tabs load together", async () => {
+  const [a, b] = await Promise.all([start(), start()]);
+  assert.deepEqual(a, b);
+  assert.equal((await listDrawings()).length, 1);
+});
+
+test("an old blank drawing is real work, migrated once and never replaced by the example", async () => {
+  const old = { ...blankDocument(), version: 1, width: 1234 };
+  const active = await startLibrary(draft, () => JSON.stringify(old));
+  assert.equal(active.document.version, 2);
+  assert.equal(active.info.count, 0);
+  assert.equal(active.info.width, 1234);
+  assert.deepEqual(
+    await startLibrary(draft, () => {
+      throw Error("read twice");
+    }),
+    active,
+  );
+});
+
+test("unreadable legacy files cannot trigger an automatic blank write", async () => {
+  for (const raw of [
+    "{",
+    "null",
+    '{"version":99}',
+    '{"version":2,"elements":[false]}',
+  ]) {
+    await assert.rejects(startLibrary(draft, () => raw));
+    assert.deepEqual(await listDrawings(), []);
+  }
+});
+
+test("stale writers fork atomically without overwriting a winning tab", async () => {
+  const { info } = await start();
+  const results = await Promise.all([
+    saveDrawing(info, draft("1", 401)),
+    saveDrawing(info, draft("2", 402)),
+  ]);
+  assert.equal(results.filter((r) => r.forked).length, 1);
+  const list = await listDrawings();
+  assert.deepEqual(list.map((m) => m.width).sort(), [401, 402]);
+  for (const result of results) {
+    const active = await openDrawing(result.info.id);
+    assert.equal(active.document.width, result.info.width);
+    assert.equal(result.forked, active.info.id !== info.id);
+  }
+});
+
+test("manual snapshots retain the last 12 previous documents, isolated by id", async () => {
+  let { info } = await start();
+  const other = await createDrawing(draft("B", 320));
+  for (let n = 0; n < MAX_VERSIONS + 4; n++) {
+    info = (await saveDrawing(info, draft("A", 500 + n), true)).info;
+  }
+  assert.equal(info.versions.length, MAX_VERSIONS);
+  assert.equal(
+    (await getVersion(info.id, info.versions[0].revision)).width,
+    514,
+  );
+  await assert.rejects(getVersion(info.id, 1));
+  assert.equal((await start()).info.id, other.info.id);
+  assert.equal((await openDrawing(other.info.id)).document.width, 320);
+  await assert.rejects(getVersion(other.info.id, info.versions[0].revision));
+});
+
+test("automatic history is spaced, archive is reversible, old writers cannot unarchive", async () => {
+  const initial = await start();
+  const t = initial.info.updatedAt;
+  const a = await saveDrawing(initial.info, draft("B", 522), false, t + 1000);
+  const b = await saveDrawing(a.info, draft("C", 523), false, t + 2000);
+  assert.equal(b.info.versions.length, 1);
+  const c = await saveDrawing(b.info, draft("D", 524), false, t + 301000);
+  assert.equal(c.info.versions.length, 2);
+  await archiveDrawing(c.info, true);
+  await assert.rejects(openDrawing(c.info.id));
+  const copy = await saveDrawing(c.info, draft("other", 525));
+  assert.ok(copy.forked);
+  const archived = (await listDrawings()).find((d) => d.archived);
+  await archiveDrawing(archived, false);
+  assert.equal((await openDrawing(initial.info.id)).document.width, 524);
+});
+
+test("a writer coalesces rapid edits and recovers after an invalid save", async () => {
+  const writer = new DrawingWriter();
+  writer.load(await start());
+  writer.submit(draft("x", 0).document);
+  assert.equal(await writer.flush(), false);
+  assert.equal(writer.snapshot().status, "error");
+  for (let i = 0; i < 50; i++)
+    writer.submit(draft("y", 800 + i).document, "edited");
+  assert.equal(await writer.flush(), true);
+  const saved = await start();
+  assert.equal(saved.info.revision, 2);
+  assert.equal(saved.info.title, "edited");
+  assert.equal(saved.document.width, 849);
+});
+
+test("reject inherited shape names, malformed markers and non-finite plot data before storage", async () => {
+  const shape = makeElement("shape:rectangle", 0, 0);
+  assert.equal(isDrawableTool("shape:constructor"), false);
+  for (const update of [
+    { shape: "__proto__" },
+    { endHead: 42 },
+    { midHead: "right-angle-invalid" },
+    { name: [] },
+    { hidden: 1 },
+    { points: null },
+    { control1: null },
+    { x: Infinity },
+    { plot: { ...makeElement("plot", 0, 0).plot, axes: 3 } },
+  ]) {
+    const document = {
+      ...blankDocument(),
+      elements: [{ ...shape, ...update }],
+    };
+    assert.equal(validDocument(document), false);
+    assert.equal(await loadDocument(document), null);
+  }
+});
+const {
+  parseBackup,
+  restoreBackup,
+  backupLibrary,
+} = require("../app/diagram/libraryBackup.ts");
+test("a manual checkpoint captures the submitted edit even before autosave has drained", async () => {
+  const writer = new DrawingWriter();
+  writer.load(await start());
+  writer.submit(draft("first", 612).document);
+  const { document } = draft("final", 943);
+  writer.submit(document, "Tên đã sửa", true);
+  assert.equal(await writer.flush(), true);
+  const { info } = writer.snapshot();
+  const snapshot = await getVersion(info.id, info.versions[0].revision);
+  assert.equal(snapshot.width, 943);
+  assert.equal(info.title, "Tên đã sửa");
+  assert.deepEqual(snapshot, document);
+});
+
+test("backups preserve archived status and add copies without modifying open drawing or its history", async () => {
+  const initial = await start();
+  const archived = await createDrawing(draft("Tệp lưu trữ", 222));
+  await openDrawing(initial.info.id);
+  await archiveDrawing(archived.info, true);
+  const { info } = await saveDrawing(initial.info, draft("A", 708));
+  const contents = parseBackup(
+    JSON.parse(await (await backupLibrary()).text()),
+  );
+  assert.equal(contents.drawings.length, 2);
+  assert.equal(contents.drawings.filter((e) => e.archived).length, 1);
+  const added = await restoreBackup(contents);
+  assert.equal(added.length, 2);
+  assert.equal(added.find((d) => d.archived).width, 222);
+  assert.equal(added.find((d) => !d.archived).title, "A (2)");
+  assert.equal((await listDrawings()).length, 4);
+  assert.deepEqual((await start()).info, info);
+  assert.deepEqual(await getVersion(info.id, 1), initial.document);
+  const second = await restoreBackup(contents);
+  assert.equal(second.find((d) => !d.archived).title, "A (3)");
+});
+
+test("damaged backups, incomplete image sets and unsupported versions cannot partially write a library", async () => {
+  await start();
+  const contents = JSON.parse(await (await backupLibrary()).text());
+  const before = await listDrawings();
+  for (const change of [
+    { version: 400 },
+    { assets: { "asset:123": "invalid" } },
+    { drawings: [] },
+    { drawings: [...contents.drawings, null] },
+    {
+      drawings: [
+        ...contents.drawings,
+        { ...draft("x", 999999), archived: false },
+      ],
+    },
+    {
+      drawings: [
+        ...contents.drawings,
+        {
+          title: "Missing",
+          archived: false,
+          document: {
+            ...blankDocument(),
+            elements: [
+              {
+                ...makeElement("image", 10, 20),
+                imageHref: "asset:unresolved",
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ]) {
+    await assert.rejects(restoreBackup({ ...contents, ...change }));
+    assert.deepEqual(await listDrawings(), before);
+  }
+});
+test("a gesture exceeding the document budget restores the last editable drawing and preserves redo", () => {
+  const {
+    MAX_ELEMENTS,
+    MAX_PATH_POINTS,
+    MAX_POINTS,
+  } = require("../app/diagram/documentIO.ts");
+  const { historyReducer } = require("../app/diagram/currentHistory.ts");
+  const before = draft().document;
+  const valid = { ...before, width: 900 };
+  const s = { past: [], present: before, future: [valid], gesture: null };
+  const points = Array.from({ length: MAX_PATH_POINTS }, (_, i) => ({
+    x: i,
+    y: 0,
+  }));
+  const paths = Array.from(
+    { length: Math.floor(MAX_POINTS / MAX_PATH_POINTS) },
+    () => ({ ...makeElement("freehand", 0, 0), points }),
+  );
+  const full = { ...before, elements: paths };
+  assert.equal(validDocument(full), true);
+  for (const elements of [
+    [
+      ...paths,
+      { ...makeElement("freehand", 0, 0), points: points.slice(0, 2) },
+    ],
+    Array.from({ length: MAX_ELEMENTS + 1 }, () => makeElement("point", 1, 2)),
+    [{ ...makeElement("freehand", 0, 0), points: [] }],
+    [{ ...makeElement("polyline", 0, 0), points: [points[0]] }],
+    [{ ...makeElement("point", 1, 2), x: NaN }],
+  ]) {
+    const next = { ...before, elements };
+    const begun = historyReducer(s, { type: "begin" });
+    const preview = historyReducer(begun, { type: "replace", next });
+    assert.equal(preview.present, next);
+    for (const state of [
+      historyReducer(preview, { type: "end" }),
+      historyReducer(s, { type: "commit", next }),
+      historyReducer(s, { type: "replace", next }),
+    ]) {
+      assert.ok(state.rejection.message);
+      assert.equal(state.present, before);
+      assert.equal(state.gesture, null);
+      assert.equal(state.past.length, 0);
+      assert.equal(historyReducer(state, { type: "redo" }).present, valid);
+    }
+  }
+});

@@ -2,4 +2,4 @@
   command = "npx next build"
 
 [build.environment]
-  NODE_VERSION = "22.16.0"
+  NODE_VERSION = "22.23.2"

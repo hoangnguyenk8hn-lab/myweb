@@ -43,7 +43,10 @@ export function projectPointToLine(point: Point, a: Point, b: Point) {
 }
 
 /** Intersection of the two infinite supporting lines, not just the segments. */
-export function lineIntersection([a, b]: Segment, [c, d]: Segment): Point | null {
+export function lineIntersection(
+  [a, b]: Segment,
+  [c, d]: Segment,
+): Point | null {
   const r = subtract(b, a),
     s = subtract(d, c),
     denominator = cross(r, s),
@@ -93,4 +96,13 @@ export function segmentIntersection(
   )
     return null;
   return { x: a.x + t * r.x, y: a.y + t * r.y };
+}
+
+export function normalizeBox(start: Point, end: Point) {
+  return {
+    x: Math.min(start.x, end.x),
+    y: Math.min(start.y, end.y),
+    width: Math.abs(end.x - start.x),
+    height: Math.abs(end.y - start.y),
+  };
 }

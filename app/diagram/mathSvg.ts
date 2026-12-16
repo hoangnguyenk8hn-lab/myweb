@@ -20,7 +20,7 @@ const engine = mathjax.document("", {
 export type MathSvg = { body: string; box: number[] };
 const cache = new Map<string, MathSvg>();
 export function renderMathSvg(latex: string): MathSvg {
-  const key = latex.slice(0, 12000);
+  const key = latex;
   const hit = cache.get(key);
   if (hit) return hit;
   const node = engine.convert(key, {

@@ -39,8 +39,17 @@ export function angleBisectorTargetAt(
     : { ...candidates[0], kind: "angle-bisector", pointer, zoom, candidates };
 }
 
-function nearestVertex(source: Point, lines: StraightLineTarget[], zoom: number) {
+function nearestVertex(
+  source: Point,
+  lines: StraightLineTarget[],
+  zoom: number,
+) {
   const tolerance = 14 / Math.max(zoom, 1e-6);
+  // A crossing inside the hit radius can only involve segments within
+  // that same radius. Cull far lines before considering pairs.
+  lines = lines.filter(
+    (line) => segmentDistance(source, line.a, line.b) <= tolerance + 1e-8,
+  );
   let best: { point: Point; distance: number } | null = null;
   for (let i = 0; i < lines.length; i++)
     for (let j = i + 1; j < lines.length; j++) {
@@ -73,7 +82,11 @@ export function angleBisectorPreview(
       dy = line.b.y - line.a.y,
       length = Math.hypot(dx, dy),
       unit = { x: dx / length, y: dy / length };
-    rays.push({ ...line, unit, angle: positiveAngle(Math.atan2(unit.y, unit.x)) });
+    rays.push({
+      ...line,
+      unit,
+      angle: positiveAngle(Math.atan2(unit.y, unit.x)),
+    });
     rays.push({
       ...line,
       unit: { x: -unit.x, y: -unit.y },
@@ -88,7 +101,11 @@ export function angleBisectorPreview(
     radius = Math.hypot(offset.x, offset.y),
     theta = positiveAngle(Math.atan2(offset.y, offset.x));
   if (radius < 1e-8) return null;
-  let chosen: { first: BisectorRay; second: BisectorRay; score: number } | null = null;
+  let chosen: {
+    first: BisectorRay;
+    second: BisectorRay;
+    score: number;
+  } | null = null;
   for (let index = 0; index < rays.length; index++) {
     const first = rays[index],
       second = rays[(index + 1) % rays.length],
@@ -118,7 +135,10 @@ export function angleBisectorPreview(
     target: { ...target, ...chosen.first, kind: "angle-bisector" },
     secondTarget: chosen.second,
     start: vertex,
-    end: { x: vertex.x + direction.x * length, y: vertex.y + direction.y * length },
+    end: {
+      x: vertex.x + direction.x * length,
+      y: vertex.y + direction.y * length,
+    },
     foot: vertex,
     bisectorDirection: direction,
     marker: null,

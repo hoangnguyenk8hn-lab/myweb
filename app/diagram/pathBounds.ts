@@ -4,6 +4,20 @@ export type Bounds = { x: number; y: number; width: number; height: number };
 /** SVG matrix: x' = a*x + c*y + e, y' = b*x + d*y + f. */
 export type Matrix = readonly [number, number, number, number, number, number];
 export type Segment = readonly [Point, Point];
+/** Absolute, transformed primitives, independent of SVG DOM path-length APIs. */
+export type PathCommand =
+  | { op: "M" | "L"; to: Point }
+  | { op: "Z" }
+  | { op: "C"; a: Point; b: Point; to: Point }
+  | {
+      op: "A";
+      center: Point;
+      u: Point;
+      v: Point;
+      first: number;
+      delta: number;
+      to: Point;
+    };
 export type PathAnchor = {
   point: Point;
   kind: "endpoint" | "vertex" | "midpoint";
@@ -67,6 +81,7 @@ export function svgPathBounds(
   segments?: Segment[],
   tolerance = 0.05,
   anchors?: PathAnchor[],
+  commands?: PathCommand[],
 ): Bounds {
   let tokens = tokenCache.get(path);
   if (!tokens) {
@@ -105,9 +120,10 @@ export function svgPathBounds(
     );
   };
   const add = (p: Point) => bounds.push(transformPoint(p, matrix));
-  const line = (a: Point, b: Point) => {
+  const line = (a: Point, b: Point, closing = false) => {
     const from = transformPoint(a, matrix),
       to = transformPoint(b, matrix);
+    commands?.push(closing ? { op: "Z" } : { op: "L", to });
     segments?.push([from, to]);
     if (Math.hypot(from.x - to.x, from.y - to.y) > EPS)
       record(from, to, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 });
@@ -148,6 +164,7 @@ export function svgPathBounds(
       x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8,
       y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8,
     });
+    commands?.push({ op: "C", a: b, b: c, to: d });
     if (segments) sampleCubic(a, b, c, d);
     bounds.push(a, d);
     const ts = [
@@ -185,13 +202,18 @@ export function svgPathBounds(
       x: (a.x + 2 * b.x + c.x) / 4,
       y: (a.y + 2 * b.y + c.y) / 4,
     });
-    if (segments)
-      sampleCubic(
-        a,
-        { x: a.x + (2 * (b.x - a.x)) / 3, y: a.y + (2 * (b.y - a.y)) / 3 },
-        { x: c.x + (2 * (b.x - c.x)) / 3, y: c.y + (2 * (b.y - c.y)) / 3 },
-        c,
-      );
+    if (segments || commands) {
+      const first = {
+        x: a.x + (2 * (b.x - a.x)) / 3,
+        y: a.y + (2 * (b.y - a.y)) / 3,
+      };
+      const second = {
+        x: c.x + (2 * (b.x - c.x)) / 3,
+        y: c.y + (2 * (b.y - c.y)) / 3,
+      };
+      commands?.push({ op: "C", a: first, b: second, to: c });
+      if (segments) sampleCubic(a, first, second, c);
+    }
     bounds.push(a, c);
     for (const t of [
       (a.x - b.x) / (a.x - 2 * b.x + c.x),
@@ -261,6 +283,16 @@ export function svgPathBounds(
       x: -matrix[0] * ry * sin + matrix[2] * ry * cos,
       y: -matrix[1] * ry * sin + matrix[3] * ry * cos,
     };
+    if (commands)
+      commands.push({
+        op: "A",
+        center,
+        u,
+        v,
+        first,
+        delta,
+        to: transformPoint(p1, matrix),
+      });
     const halfway = first + delta / 2;
     record(transformPoint(p0, matrix), transformPoint(p1, matrix), {
       x: center.x + u.x * Math.cos(halfway) + v.x * Math.sin(halfway),
@@ -328,7 +360,7 @@ export function svgPathBounds(
     const op = command.toUpperCase(),
       relative = command !== op;
     if (op === "Z") {
-      line(pen, start);
+      line(pen, start, true);
       add(pen);
       add(start);
       pen = start;
@@ -355,6 +387,8 @@ export function svgPathBounds(
       if (op === "M") {
         finishSubpath();
         start = next;
+        if (commands)
+          commands.push({ op: "M", to: transformPoint(next, matrix) });
         command = relative ? "l" : "L";
       } else {
         add(pen);
@@ -429,4 +463,10 @@ export function svgPathSegments(
   const segments: Segment[] = [];
   svgPathBounds(path, matrix, segments, tolerance);
   return segments;
+}
+
+export function svgPathCommands(path: string, matrix: Matrix = IDENTITY) {
+  const commands: PathCommand[] = [];
+  svgPathBounds(path, matrix, undefined, undefined, undefined, commands);
+  return commands;
 }

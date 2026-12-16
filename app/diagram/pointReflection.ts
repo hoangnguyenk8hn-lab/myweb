@@ -1,4 +1,5 @@
 import type { DiagramElement, Point } from "./types";
+import { projectPointToLine, segmentDistance } from "./geometryKernel";
 import { lineVertices, worldPoint } from "./sceneGeometry";
 import { nearestSnapTarget, type SnapTarget } from "./snapping";
 
@@ -11,18 +12,6 @@ export type PointReflectionPreview = {
   result: Point;
 };
 
-function segmentDistance(point: Point, a: Point, b: Point) {
-  const dx = b.x - a.x,
-    dy = b.y - a.y,
-    length2 = dx * dx + dy * dy;
-  if (length2 < 1e-16) return Math.hypot(point.x - a.x, point.y - a.y);
-  const t = Math.max(
-    0,
-    Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length2),
-  );
-  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
-}
-
 export function reflectPointAcrossPoint(source: Point, center: Point): Point {
   return { x: 2 * center.x - source.x, y: 2 * center.y - source.y };
 }
@@ -32,16 +21,8 @@ export function reflectPointAcrossLine(
   a: Point,
   b: Point,
 ): Point | null {
-  const dx = b.x - a.x,
-    dy = b.y - a.y,
-    length2 = dx * dx + dy * dy;
-  if (length2 < 1e-16) return null;
-  const t = ((source.x - a.x) * dx + (source.y - a.y) * dy) / length2,
-    projection = { x: a.x + t * dx, y: a.y + t * dy };
-  return {
-    x: 2 * projection.x - source.x,
-    y: 2 * projection.y - source.y,
-  };
+  const projection = projectPointToLine(source, a, b);
+  return projection ? reflectPointAcrossPoint(source, projection) : null;
 }
 
 export function pointReflectionTargetAt(

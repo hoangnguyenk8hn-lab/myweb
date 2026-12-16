@@ -6,6 +6,7 @@ import {
   assistedLineTargetAt,
   type AssistedLinePreview,
 } from "./assistedLine";
+import { linkConstruction } from "./dynamicGeometry";
 import { makeElement } from "./currentDocument";
 import {
   pointReflectionPreview,
@@ -58,6 +59,7 @@ export type ConstructionGestureSession =
     };
 
 export type ConstructionScene = {
+  linked?: boolean;
   elements: DiagramElement[];
   snapTargets: SnapTarget[];
   zoom: number;
@@ -112,8 +114,8 @@ const startTangent: Starter = (context) => ({
   tool: "tangent",
   start: context.snappedToTarget
     ? context.snappedPoint
-    : tangentSourceAt(context.rawPoint, context.elements, context.zoom) ??
-      context.snappedPoint,
+    : (tangentSourceAt(context.rawPoint, context.elements, context.zoom) ??
+      context.snappedPoint),
   preview: null,
 });
 
@@ -224,7 +226,9 @@ const updateAssistedLine: Updater = (session, pointer, scene) => {
       30 / scale;
   const targetElements =
     session.tool === "angle-bisector" && session.targetIds?.length === 2
-      ? scene.elements.filter((element) => session.targetIds?.includes(element.id))
+      ? scene.elements.filter((element) =>
+          session.targetIds?.includes(element.id),
+        )
       : scene.elements;
   const directTarget = inQuickPick
     ? null
@@ -251,7 +255,7 @@ const updateAssistedLine: Updater = (session, pointer, scene) => {
           ...extended,
           marker:
             assistedLineMarkerAt(pointer, extended, scene.zoom) ??
-            (inQuickPick ? null : previous?.marker ?? null),
+            (inQuickPick ? null : (previous?.marker ?? null)),
         }
       : extended;
   return { ...session, preview };
@@ -311,17 +315,15 @@ const materializeTangent: Materializer = (session, scene, modifiers) => {
     ? session.preview.candidates.map((_, index) => index)
     : [session.preview.active];
   return indexes.flatMap((index) => {
-    const preview = tangentConstructionCandidateLine(session, index, scene.zoom);
+    const preview = tangentConstructionCandidateLine(
+      session,
+      index,
+      scene.zoom,
+    );
     if (!preview) return [];
     const { start, end } = preview;
     return [
-      makeElement(
-        "line",
-        start.x,
-        start.y,
-        end.x - start.x,
-        end.y - start.y,
-      ),
+      makeElement("line", start.x, start.y, end.x - start.x, end.y - start.y),
     ];
   });
 };
@@ -383,6 +385,10 @@ export function commitConstructionGesture(
   const next = updateConstructionGesture(session, pointer, scene);
   return {
     session: next,
-    elements: MATERIALIZERS[next.tool](next, scene, modifiers),
+    elements: linkConstruction(
+      next,
+      scene,
+      MATERIALIZERS[next.tool](next, scene, modifiers),
+    ),
   };
 }

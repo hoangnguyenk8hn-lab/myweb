@@ -99,6 +99,7 @@ const SELECTION_HANDLE_GESTURES = new Set<Gesture["kind"]>([
 ]);
 
 const FINAL_MOVE_GESTURES = new Set<Gesture["kind"]>([
+  "freehand",
   "draw",
   "connect",
   "point",
