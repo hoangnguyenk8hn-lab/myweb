@@ -1095,6 +1095,7 @@ export function CurrentCanvas(p: Props) {
     setPolyPreview(null);
   };
   const touch = useTouchNavigation({
+    viewport,
     zoom,
     position: pos,
     onZoom: p.onZoom,

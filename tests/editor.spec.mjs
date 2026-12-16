@@ -487,6 +487,8 @@ test.describe("compact workspace", () => {
         .poll(async () => (await canvas(page).boundingBox()).width)
         .toBeGreaterThan(width * 1.4);
       await expect(objects(page)).toHaveCount(0);
+      // Keep this a fast swipe. A native fling can swallow the first tap
+      // after pen-up even when the drawing itself was committed correctly.
       await send("touchStart", [a]);
       await send("touchMove", [b]);
       await send("touchEnd", []);
@@ -494,6 +496,10 @@ test.describe("compact workspace", () => {
       await expect(objects(page)).toHaveCount(1);
       await saved(page);
       await button(page, "Xuất tệp").tap();
+      await expect(button(page, "Xuất tệp")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
       const file = await download(page, () =>
         button(page, "JSON có thể chỉnh sửa").tap(),
       );

@@ -1,11 +1,12 @@
 "use client";
-import { useRef, type PointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import type { Point } from "./types";
 
 type Event = PointerEvent<HTMLDivElement>;
 type Contact = { start: Point; current: Point };
 type Pinch = { distance: number; zoom: number; origin: Point };
 type Options = {
+  viewport: RefObject<HTMLDivElement | null>;
   zoom: number;
   position: (event: { clientX: number; clientY: number }) => Point;
   onZoom: (value: number, client: Point, origin: Point) => void;
@@ -28,6 +29,7 @@ const swallow = (e: Event) => {
  * drawing transaction. Suppress both releases so neither can create a shape.
  * Tap-only tools wait for release, as a pinch may start over a polygon vertex. */
 export function useTouchNavigation({
+  viewport,
   zoom,
   position,
   onZoom,
@@ -41,6 +43,20 @@ export function useTouchNavigation({
   const palms = useRef(new Set<number>());
   const cancel = useRef<() => void>(() => {});
   const toSheet = (p: Point) => position({ clientX: p.x, clientY: p.y });
+
+  useEffect(() => {
+    const root = viewport.current;
+    if (!root) return;
+    // Chromium on Linux can treat a fast stroke as a fling even with
+    // touch-action:none. It then consumes the next tap to stop scrolling.
+    // Cancel only movement owned by this canvas. Leave taps, text editing
+    // and scrollable panels to the browser. React's touch listeners are passive.
+    const preventFling = (event: TouchEvent) => {
+      if (event.cancelable && contacts.current.size) event.preventDefault();
+    };
+    root.addEventListener("touchmove", preventFling, { passive: false });
+    return () => root.removeEventListener("touchmove", preventFling);
+  }, [viewport]);
 
   const onPointerDownCapture = (e: Event) => {
     if (
