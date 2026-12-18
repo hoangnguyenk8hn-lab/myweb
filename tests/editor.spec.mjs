@@ -628,6 +628,39 @@ test("a full library backup deduplicates images and restores as independent copi
   expect((await json(page)).document.elements[1].imageHref).toBe(
     "data:image/png;base64," + png.toString("base64"),
   );
+  // Restoring assigns fresh browser IDs. A later backup must still write
+  // identical image bytes only once across old and imported drawings.
+  const again = await download(page, () =>
+    fileAction(page, "Sao lưu thư viện"),
+  );
+  const restored = JSON.parse(again.bytes.toString());
+  expect(restored.drawings).toHaveLength(6);
+  expect(restored.assets).toEqual(archive.assets);
+  const references = restored.drawings.flatMap(({ document }) =>
+    document.elements.filter((e) => e.type === "image").map((e) => e.imageHref),
+  );
+  expect(references).toHaveLength(8);
+  expect(new Set(references)).toEqual(new Set(Object.keys(archive.assets)));
+
+  // The filename alone must never cause two different images to merge.
+  const different = await button(page, "Tệp").screenshot();
+  await page.locator('input[accept^="image/png"]').setInputFiles({
+    name: "Bản gốc.png",
+    mimeType: "image/png",
+    buffer: different,
+  });
+  await expect(objects(page)).toHaveCount(3);
+  await saved(page);
+  const mixed = await download(page, () =>
+    fileAction(page, "Sao lưu thư viện"),
+  );
+  expect(
+    Object.values(JSON.parse(mixed.bytes.toString()).assets).sort(),
+  ).toEqual(
+    [png, different]
+      .map((b) => "data:image/png;base64," + b.toString("base64"))
+      .sort(),
+  );
 });
 
 test("history is opt-in and recovers an image found only in an old checkpoint", async ({
@@ -1106,6 +1139,47 @@ test("denying browser storage never reports a successful save and keeps JSON exp
   const file = await json(page);
   expect(file.document.elements[0].type).toBe("point");
 });
+test("a temporary storage failure preserves the requested checkpoint and the next edit", async ({
+  page,
+}) => {
+  await start(page);
+  await blank(page);
+  await tool(page, "line").click();
+  await drag(page, [80, 70], [300, 115]);
+  await saved(page);
+  const original = (await json(page)).document;
+  // Block the next database open only in this isolated test page.
+  await page.evaluate(() => {
+    Object.defineProperty(indexedDB, "open", {
+      configurable: true,
+      value() {
+        delete indexedDB.open;
+        throw new DOMException(
+          "Temporary storage failure",
+          "QuotaExceededError",
+        );
+      },
+    });
+  });
+  await fileAction(page, "Lưu mốc phiên bản");
+  await expect(page.locator(".save-indicator")).toHaveAttribute(
+    "data-state",
+    "error",
+  );
+  await expect(button(page, "Tải JSON hiện tại")).toBeVisible();
+  await tool(page, "shape:rectangle").click();
+  await drag(page, [315, 200], [610, 310]);
+  await expect(objects(page)).toHaveCount(2);
+  await saved(page);
+  await page.reload();
+  await saved(page);
+  await expect(objects(page)).toHaveCount(2);
+  await button(page, "Lịch sử phiên bản").click();
+  await page.getByText("Mở bản sao", { exact: true }).first().click();
+  await expect(title(page)).toContainText("khôi phục");
+  expect((await json(page)).document).toEqual(original);
+});
+
 test("shape search accepts Vietnamese without accents and creates editable flow and circuit symbols", async ({
   page,
 }) => {

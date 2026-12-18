@@ -63,8 +63,18 @@ function remapEntry(
   return result;
 }
 
-/** One versioned file, one copy per shared asset. Keep private browser ids
- * out of portable files and fail the export if an original is missing. */
+function* imageReferences(entry: LibraryEntry) {
+  function* collect(document: DiagramDocument) {
+    for (const e of document.elements)
+      if (e.type === "image" && e.imageHref) yield e.imageHref;
+  }
+  yield* collect(entry.document);
+  for (const v of entry.history?.versions ?? []) yield* collect(v.document);
+}
+
+/** Different imports can give identical pictures distinct browser IDs. Map
+ * the exact MIME type and bytes to one portable key, across every selected
+ * drawing and checkpoint, without modifying any local asset or document. */
 export async function backupLibrary(
   selection?: ReadonlySet<string>,
   includeHistory = false,
@@ -72,25 +82,29 @@ export async function backupLibrary(
   const entries = await readLibraryEntries(selection, includeHistory);
   if (!entries.length) throw new Error("Thư viện chưa có bản vẽ.");
   const keys = new Map<string, string>();
-  const drawings = entries.map((entry) =>
-    remapEntry(entry, (id) => {
-      const previous = keys.get(id);
-      if (previous) return previous;
-      const next = `asset:${keys.size + 1}`;
-      keys.set(id, next);
-      return next;
-    }),
-  );
+  const byContent = new Map<string, string>();
   const assets: Record<string, string> = {};
   let bytes = 0;
-  for (const [id, key] of keys) {
-    const data = await resolveImageAsset(id);
-    if (!data || !isEmbeddedImage(data))
-      throw new Error("Thiếu ảnh gốc. Hãy chèn lại ảnh trước khi sao lưu.");
-    bytes += data.length;
-    if (bytes > MAX_JSON_BYTES) throw new Error(BACKUP_SIZE_MESSAGE);
-    assets[key] = data;
+  for (const entry of entries) {
+    for (const id of imageReferences(entry)) {
+      if (keys.has(id)) continue;
+      const data = await resolveImageAsset(id);
+      if (!data || !isEmbeddedImage(data))
+        throw new Error("Thiếu ảnh gốc. Hãy chèn lại ảnh trước khi sao lưu.");
+      let key = byContent.get(data);
+      if (!key) {
+        bytes += data.length;
+        if (bytes > MAX_JSON_BYTES) throw new Error(BACKUP_SIZE_MESSAGE);
+        key = `asset:${byContent.size + 1}`;
+        byContent.set(data, key);
+        assets[key] = data;
+      }
+      keys.set(id, key);
+    }
   }
+  const drawings = entries.map((entry) =>
+    remapEntry(entry, (id) => keys.get(id)!),
+  );
   const contents: LibraryBackup = {
     format: LIBRARY_FORMAT,
     version: includeHistory ? 2 : 1,
@@ -119,10 +133,6 @@ export function parseBackup(value: unknown): LibraryBackup {
   )
     throw new Error(invalid);
   const images = new Set<string>();
-  function collect(document: DiagramDocument) {
-    for (const e of document.elements)
-      if (e.type === "image" && e.imageHref) images.add(e.imageHref);
-  }
   for (const item of data.drawings) {
     if (
       !item ||
@@ -135,8 +145,7 @@ export function parseBackup(value: unknown): LibraryBackup {
       !validDocument(item.document)
     )
       throw new Error(invalid);
-    collect(item.document);
-    for (const v of item.history?.versions ?? []) collect(v.document);
+    for (const id of imageReferences(item)) images.add(id);
   }
   if (images.size !== Object.keys(data.assets).length) throw new Error(invalid);
   for (const key of images) {

@@ -171,6 +171,105 @@ test("a manual checkpoint captures the submitted edit even before autosave has d
   assert.deepEqual(snapshot, document);
 });
 
+test("each manual checkpoint survives later edits while the first autosave is still writing", async () => {
+  const writer = new DrawingWriter();
+  writer.load(await start());
+  writer.submit(draft("A", 605).document);
+  await Promise.resolve(); // Start the IndexedDB write without waiting for it.
+  writer.submit(draft("A", 620).document, "A", true);
+  writer.submit(draft("A", 625).document);
+  writer.submit(draft("A", 650).document, "A", true);
+  writer.submit(draft("A", 675).document);
+  assert.equal(writer.snapshot().status, "saving");
+  assert.equal(await writer.flush(), true);
+  const { info } = writer.snapshot();
+  assert.equal((await openDrawing(info.id)).document.width, 675);
+  const widths = await Promise.all(
+    info.versions.map(
+      async (v) => (await getVersion(info.id, v.revision)).width,
+    ),
+  );
+  assert.deepEqual(widths, [650, 620, 700]);
+  assert.equal(info.revision, 5);
+});
+
+test("queued checkpoints follow a stale tab into one copy and leave the winner intact", async () => {
+  const initial = await start();
+  const writer = new DrawingWriter();
+  writer.load(initial);
+  await saveDrawing(initial.info, draft("B", 400));
+  writer.submit(draft("A", 600).document, "A", true);
+  writer.submit(draft("A", 610).document, "A", true);
+  writer.submit(draft("A", 620).document);
+  assert.equal(await writer.flush(), true);
+  const { info } = writer.snapshot();
+  assert.notEqual(info.id, initial.info.id);
+  assert.equal(info.title, "A (bản sao từ tab)");
+  assert.equal((await listDrawings()).length, 2);
+  assert.equal((await openDrawing(initial.info.id)).document.width, 400);
+  assert.equal((await openDrawing(info.id)).document.width, 620);
+  assert.equal((await getVersion(info.id, 1)).width, 600);
+  assert.equal((await getVersion(info.id, 2)).width, 610);
+});
+
+test("a failed checkpoint can be retried without losing or duplicating it", async () => {
+  const writer = new DrawingWriter();
+  writer.load(await start());
+  const checkpoint = draft("A", 520).document;
+  const storage = globalThis.indexedDB;
+  try {
+    globalThis.indexedDB = {
+      open() {
+        throw new DOMException("Temporary error", "QuotaExceededError");
+      },
+    };
+    writer.submit(checkpoint, "A", true);
+    assert.equal(await writer.flush(), false);
+    assert.equal(writer.snapshot().status, "error");
+  } finally {
+    globalThis.indexedDB = storage;
+  }
+  writer.submit(checkpoint, "A", true);
+  writer.submit(draft("A", 580).document);
+  assert.equal(await writer.flush(), true);
+  const { info } = writer.snapshot();
+  assert.equal(info.versions.length, 1);
+  assert.equal(
+    (await getVersion(info.id, info.versions[0].revision)).width,
+    520,
+  );
+  assert.equal((await openDrawing(info.id)).document.width, 580);
+});
+
+test("a burst of checkpoints keeps the newest 12 and a distinct final autosave", async () => {
+  const writer = new DrawingWriter();
+  writer.load(await start());
+  for (let i = 0; i < MAX_VERSIONS + 5; ++i) {
+    writer.submit(draft("A", 400 + i).document, "A", true);
+  }
+  writer.submit(draft("A", 900).document);
+  assert.equal(await writer.flush(), true);
+  const { info } = writer.snapshot();
+  assert.equal(info.versions.length, MAX_VERSIONS);
+  assert.equal(info.revision, MAX_VERSIONS + 2);
+  assert.equal((await openDrawing(info.id)).document.width, 900);
+  for (let i = 0; i < MAX_VERSIONS; i++) {
+    const version = await getVersion(info.id, info.versions[i].revision);
+    assert.equal(version.width, 404 + MAX_VERSIONS - i);
+  }
+});
+
+test("a rejected invalid checkpoint cannot block the next corrected drawing", async () => {
+  const writer = new DrawingWriter();
+  writer.load(await start());
+  writer.submit(draft("A", 0).document, "A", true);
+  assert.equal(await writer.flush(), false);
+  writer.submit(draft("A", 770).document, "A", true);
+  assert.equal(await writer.flush(), true);
+  const { info } = writer.snapshot();
+  assert.equal((await getVersion(info.id, info.revision)).width, 770);
+});
+
 test("backups preserve archived status and add copies without modifying open drawing or its history", async () => {
   const initial = await start();
   const archived = await createDrawing(draft("Tệp lưu trữ", 222));

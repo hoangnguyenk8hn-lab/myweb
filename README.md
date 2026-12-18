@@ -29,7 +29,7 @@ Nếu đã có **Diagram-Draw.html**, mở trực tiếp bằng trình duyệt t
 | --- | --- |
 | Đổi tên | Bấm tên ở thanh trên, nhập tên và nhấn Enter |
 | Tải một bản để sửa tiếp | **Tệp → Tải bản sao JSON** hoặc **Ctrl/⌘ S**. Ảnh được nhúng trong tệp |
-| Chuyển máy hoặc sao lưu định kỳ | **Tệp → Sao lưu thư viện**. Một tệp chứa bản mới nhất của từng bản vẽ, cả kho lưu trữ. Mỗi ảnh dùng chung được ghi một lần |
+| Chuyển máy hoặc sao lưu định kỳ | **Tệp → Sao lưu thư viện**. Một tệp chứa bản mới nhất của từng bản vẽ, kể cả kho lưu trữ. Ảnh có cùng định dạng và nội dung chỉ được ghi một lần, kể cả sau nhiều lần nhập |
 | Sao lưu theo nhóm | Trong **Tệp → Bản vẽ của tôi**, đánh dấu các bản cần tải rồi bấm **Sao lưu … bản**. Có thể tìm kiếm và chuyển qua kho lưu trữ mà vẫn giữ lựa chọn. Ô ở đầu danh sách chỉ chọn các bản đang hiện. Nếu tệp vượt 96 MB, chia thành nhiều đợt |
 | Mang theo lịch sử khi đổi máy | Vào **Tệp → Bản vẽ của tôi**, bật **Kèm lịch sử phiên bản** rồi bấm **Sao lưu thư viện** hoặc **Sao lưu … bản**. Tệp giữ cả các mốc cũ cùng ảnh, kể cả ảnh đã xóa khỏi trang hiện tại |
 | Mở lại | **Tệp → Mở tệp JSON** hoặc **Ctrl/⌘ O**. Tệp đơn mở thành bản mới. Với thư viện, xem số bản vẽ và ảnh rồi chọn **Thêm bản sao** |
@@ -41,7 +41,9 @@ Mặc định bản sao lưu chỉ chứa nội dung mới nhất. Khi chia sẻ
 
 Trình duyệt có hỗ trợ sẽ hiển thị **Yêu cầu lưu trữ lâu dài** trong thư viện. Hãy giữ thêm tệp JSON ở nơi khác, nhất là trước khi xóa dữ liệu trang hoặc chuyển địa chỉ web.
 
-Khi hai tab cùng sửa một bản vẽ, tab có dữ liệu cũ hơn sẽ lưu vào bản sao để giữ cả hai kết quả. Khi có cảnh báo lưu, tải **JSON hiện tại** trước khi đóng trang. Nếu ứng dụng không đọc được bản cũ trong localStorage, có thể tải nguyên nội dung bằng **Tải bản lưu cũ**. Các khóa cũ vẫn được giữ nguyên.
+Khi hai tab cùng sửa một bản vẽ, tab có dữ liệu cũ hơn sẽ lưu vào bản sao để giữ cả hai kết quả. Nếu gặp cảnh báo lưu, hãy chọn **Tải JSON hiện tại** rồi **Thử lại**. Trong khi tab còn mở, ứng dụng giữ các mốc đang chờ để ghi lại khi có thể. Đợi **Đã lưu** trước khi đóng trang. Tệp JSON hiện tại chỉ chứa bản mới nhất.
+
+Nếu ứng dụng không đọc được bản cũ trong localStorage, có thể tải nguyên nội dung bằng **Tải bản lưu cũ**. Các khóa cũ vẫn được giữ nguyên.
 
 ## Vẽ và chỉnh sửa
 

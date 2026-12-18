@@ -1,10 +1,14 @@
 import {
+  MAX_VERSIONS,
   cleanTitle,
   saveDrawing,
   type Draft,
   type Drawing,
   type DrawingInfo,
 } from "./drawingStore";
+import { validDocument } from "./documentIO";
+
+type PendingWrite = Draft & { checkpoint: boolean };
 
 type Snapshot = {
   info: DrawingInfo | null;
@@ -27,13 +31,13 @@ export const storageError = (err: unknown) =>
 
 /** Each editor has its own single writer. Never launch an asynchronous save
  * using an outdated revision, or persist intermediate pointer positions.
- * Rapid commits replace the pending draft without cancelling the active write. */
+ * Coalesce only the trailing autosave. Each manual checkpoint keeps the
+ * immutable document that was visible when the user requested it. */
 export class DrawingWriter {
   private current: Snapshot = empty;
   private saved: Draft | null = null;
-  private pending: Draft | null = null;
+  private pending: PendingWrite[] = [];
   private running: Promise<boolean> | null = null;
-  private checkpoint = false;
   private listeners = new Set<() => void>();
 
   subscribe = (listener: () => void) => {
@@ -48,9 +52,8 @@ export class DrawingWriter {
   }
 
   load({ info, document }: Drawing) {
-    this.pending = null;
+    this.pending = [];
     this.saved = { document, title: info.title };
-    this.checkpoint = false;
     this.publish({ info, title: info.title, status: "saved" });
   }
 
@@ -76,11 +79,20 @@ export class DrawingWriter {
         this.publish({ ...this.current, title });
       return;
     }
-    const last = this.pending ?? this.saved;
-    if (!checkpoint && last?.document === document && last.title === title)
-      return;
-    this.pending = { document, title };
-    this.checkpoint ||= checkpoint;
+    const tail = this.pending.at(-1);
+    const last = tail ?? this.saved;
+    const unchanged = last?.document === document && last.title === title;
+    const retrying = this.current.status === "error";
+    if (unchanged && !checkpoint && !retrying) return;
+    const retryCheckpoint = retrying && unchanged && tail?.checkpoint;
+    if (!retryCheckpoint) {
+      if (tail && !tail.checkpoint) this.pending.pop();
+      this.pending.push({ document, title, checkpoint });
+      // Even if storage is temporarily unavailable, retain no more manual
+      // snapshots than the library can keep, plus the latest autosave.
+      if (checkpoint && this.pending.length > MAX_VERSIONS)
+        this.pending.shift();
+    }
     this.publish({
       ...this.current,
       title,
@@ -92,36 +104,43 @@ export class DrawingWriter {
 
   flush(): Promise<boolean> {
     if (this.running) return this.running;
-    if (!this.pending) return Promise.resolve(this.current.status === "saved");
+    if (!this.pending.length)
+      return Promise.resolve(this.current.status === "saved");
     this.running = Promise.resolve().then(() => this.drain());
     return this.running;
   }
 
   private async drain() {
     try {
-      while (this.pending && this.current.info) {
-        const draft = this.pending;
-        const checkpoint = this.checkpoint;
-        this.checkpoint = false;
+      while (this.pending.length && this.current.info) {
+        const draft = this.pending[0];
         const { info, forked } = await saveDrawing(
           this.current.info,
           draft,
-          checkpoint ? "current" : false,
+          draft.checkpoint ? "current" : false,
         );
         this.saved = { document: draft.document, title: info.title };
-        if (this.pending === draft) this.pending = null;
-        else if (forked && this.pending.title === draft.title) {
-          this.pending = { ...this.pending, title: info.title };
+        // Newer edits can replace an in-flight autosave in the queue.
+        if (this.pending[0] === draft) this.pending.shift();
+        if (forked) {
+          for (const next of this.pending) {
+            if (next.title !== draft.title) break;
+            next.title = info.title;
+          }
         }
         this.publish({
           info,
-          title: this.pending?.title ?? info.title,
-          status: this.pending ? "saving" : "saved",
+          title: this.pending.at(-1)?.title ?? info.title,
+          status: this.pending.length ? "saving" : "saved",
           forked: forked || this.current.forked,
         });
       }
       return true;
     } catch (error) {
+      // Keep valid writes available for retry. A rejected malformed draft
+      // must not permanently block a later corrected document.
+      const first = this.pending[0];
+      if (first && !validDocument(first.document)) this.pending.shift();
       this.publish({
         ...this.current,
         status: "error",
