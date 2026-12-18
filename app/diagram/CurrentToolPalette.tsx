@@ -9,6 +9,7 @@ import {
   ChartSpline,
   ChevronRight,
   Keyboard,
+  Shapes,
   X,
 } from "lucide-react";
 import { PLOTS, TOOL_INFO, ToolIcon, ShapeIcon, searchTerm } from "./catalog";
@@ -59,6 +60,20 @@ export function CurrentToolPalette({
   onGallery,
   onClose,
 }: Props) {
+  const [tip, setTip] = useState<{ top: number; title: string } | null>(null);
+  function showTip(target: EventTarget) {
+    const button = (target as Element).closest("button");
+    if (
+      !button?.closest("#drawing-tools") ||
+      !window.matchMedia("(min-width: 1001px) and (hover: hover)").matches
+    )
+      return;
+    const box = button.getBoundingClientRect();
+    setTip({
+      top: box.top + box.height / 2,
+      title: button.title || button.getAttribute("aria-label") || "",
+    });
+  }
   function action(tool: DiagramTool, named = false) {
     const info = TOOL_INFO[tool]!;
     const title = info.name + (info.key ? ` (${info.key})` : "");
@@ -84,7 +99,24 @@ export function CurrentToolPalette({
     );
   }
   return (
-    <aside className="tool-palette" id="drawing-tools" aria-label="Công cụ vẽ">
+    <aside
+      className="tool-palette"
+      id="drawing-tools"
+      aria-label="Công cụ vẽ"
+      onMouseOver={(e) => showTip(e.target)}
+      onMouseOut={() => setTip(null)}
+      onPointerDown={() => setTip(null)}
+      onFocus={(e) => {
+        if (e.target.matches(":focus-visible")) showTip(e.target);
+      }}
+      onBlur={() => setTip(null)}
+      onScrollCapture={() => setTip(null)}
+    >
+      {tip?.title && (
+        <span className="tool-tip" aria-hidden style={{ top: tip.top }}>
+          {tip.title}
+        </span>
+      )}
       <div className="panel-mobile-heading">
         Công cụ
         <button
@@ -102,21 +134,19 @@ export function CurrentToolPalette({
         </div>
         {groups.map((group) => (
           <section key={group.title} className="tool-section">
-            <h2>
-              {group.title}
-              {"gallery" in group && (
-                <button
-                  aria-label="Thư viện hình"
-                  onClick={onGallery}
-                  className="gallery-trigger"
-                >
-                  Tất cả <ChevronRight size={13} />
-                </button>
-              )}
-            </h2>
+            <h2>{group.title}</h2>
             <div className="tool-grid">
               {group.tools.map((tool) => action(tool))}
             </div>
+            {"gallery" in group && (
+              <button
+                aria-label="Thư viện hình"
+                onClick={onGallery}
+                className="gallery-trigger"
+              >
+                <Shapes size={15} /> Thư viện
+              </button>
+            )}
           </section>
         ))}
         <section className="tool-section insert-tools">
@@ -168,7 +198,7 @@ export function CurrentToolPalette({
         </section>
       </div>
       <div className="palette-footer">
-        <button className="palette-row" onClick={onHelp}>
+        <button className="palette-row" aria-label="Phím tắt" onClick={onHelp}>
           <Keyboard size={18} />
           <span>Phím tắt</span>
           <kbd>?</kbd>

@@ -24,6 +24,8 @@ import {
   Minus,
   PanelLeft,
   PanelRight,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   Printer,
   Redo2,
@@ -44,6 +46,8 @@ type Props = {
   onRename: (title: string) => void;
   onPanel: (panel: "tools" | "inspector") => void;
   panel: "tools" | "inspector" | null;
+  inspectorOpen: boolean;
+  onInspector: () => void;
 };
 
 export function WorkspaceHeader({
@@ -54,6 +58,8 @@ export function WorkspaceHeader({
   onRename,
   onPanel,
   panel,
+  inspectorOpen,
+  onInspector,
 }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const accelerator =
@@ -77,17 +83,11 @@ export function WorkspaceHeader({
     <header className="workspace-header">
       <div className="brand">
         <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden>
-          <rect width="32" height="32" rx="9" fill="currentColor" />
-          <path
-            d="M8 22 14 9l10 13H8Z"
-            stroke="white"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <path d="M8 22 21 15" stroke="white" strokeWidth="1.7" />
-          <circle cx="14" cy="9" r="2.8" fill="#fff" />
-          <circle cx="8" cy="22" r="2.8" fill="#fff" />
-          <circle cx="24" cy="22" r="2.8" fill="#fff" />
+          <rect width="32" height="32" rx="10" fill="currentColor" />
+          <g stroke="#102532" strokeWidth="2.2" strokeLinecap="round">
+            <path d="M7.5 24 15 8h3L25 24M7 15q8.5 10 19 0" />
+            <circle cx="16.5" cy="8.5" r="2.5" fill="currentColor" />
+          </g>
         </svg>
         <span>Diagram Draw</span>
       </div>
@@ -193,6 +193,18 @@ export function WorkspaceHeader({
           <Redo2 />
         </button>
         <span className="header-divider" />
+        <button
+          className="icon-button inspector-toggle"
+          aria-label={
+            inspectorOpen ? "Ẩn bảng thuộc tính" : "Hiện bảng thuộc tính"
+          }
+          title={inspectorOpen ? "Ẩn bảng thuộc tính" : "Hiện bảng thuộc tính"}
+          aria-expanded={inspectorOpen}
+          aria-controls="inspector"
+          onClick={onInspector}
+        >
+          {inspectorOpen ? <PanelRightClose /> : <PanelRightOpen />}
+        </button>
         <button
           className="secondary tikz-action"
           onClick={() => run("import-tikz")}

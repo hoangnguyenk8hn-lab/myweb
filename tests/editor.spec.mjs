@@ -329,6 +329,87 @@ test("TikZ diagnostics, editable insertion and undo preserve the original sheet"
   await expect(objects(page)).toHaveCount(4);
 });
 
+test("TikZ and STY files load together or separately, update the preview, and survive editing", async ({
+  page,
+}) => {
+  await start(page);
+  await blank(page);
+  await button(page, "Nhập TikZ").click();
+  const files = page.locator(".tikz-import input[type=file]");
+  const file = (name, source) => ({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(source),
+  });
+  const drawing = file(
+    "figure.tikz",
+    String.raw`\begin{tikzpicture}
+\draw[outline] (0,0)--(3,1);
+\end{tikzpicture}
+\begin{tikzpicture}
+\draw[outline] (1,1) circle (1);
+\tagAt{1,1}
+\end{tikzpicture}`,
+  );
+  const library = file(
+    "ink.sty",
+    String.raw`\definecolor{Indigo}{HTML}{2455AB}
+\tikzset{outline/.style={draw=Indigo,very thick}}
+\newcommand{\tagAt}[1]{\node at (#1) {$P$};}`,
+  );
+  await files.setInputFiles([drawing, library]);
+  const preview = page.getByLabel("Xem trước TikZ");
+  const insert = button(page, "Thêm vào trang");
+  await expect(preview).toBeVisible();
+  await page.getByLabel("Chọn hình TikZ").selectOption("1");
+  await expect(preview.locator("[data-element-id]")).toHaveCount(2);
+  await button(page, "ink.sty").click();
+  await expect(page.getByLabel("Mã kiểu", { exact: true })).toHaveAttribute(
+    "readonly",
+    "",
+  );
+  await button(page, "Gỡ ink.sty").click();
+  await expect(preview).toHaveCount(0);
+  await expect(insert).toBeDisabled();
+  await files.setInputFiles(library);
+  await expect(insert).toBeEnabled();
+  await insert.click();
+  await expect(objects(page)).toHaveCount(2);
+  const { document } = await json(page);
+  expect(document.elements[0].style.stroke).toBe("#2455ab");
+  expect(document.elements[1].text).toBe("P");
+  await button(page, "Hoàn tác").click();
+  await expect(objects(page)).toHaveCount(0);
+  await button(page, "Nhập TikZ").click();
+  await expect(button(page, "ink.sty")).toBeVisible();
+  await files.setInputFiles([drawing, file("other.tex", "")]);
+  await expect(insert).toBeDisabled();
+  await expect(page.getByText(/Mỗi lần chọn/)).toBeVisible();
+  await files.setInputFiles(file("next.tex", "\\draw[outline] (1,0)--(2,0);"));
+  await insert.click();
+  await expect(objects(page)).toHaveCount(1);
+  await saved(page);
+  await page.reload();
+  await expect(objects(page)).toHaveCount(1);
+  await button(page, "Nhập TikZ").click();
+  await expect(button(page, "ink.sty")).toHaveCount(0);
+});
+
+test("the inspector can be tucked away and restored without changing the drawing", async ({
+  page,
+}) => {
+  await start(page);
+  const width = (await canvas(page).boundingBox()).width;
+  await button(page, "Ẩn bảng thuộc tính").click();
+  await expect(page.locator("#inspector")).toBeHidden();
+  await expect
+    .poll(async () => (await canvas(page).boundingBox()).width)
+    .toBeGreaterThanOrEqual(width);
+  await button(page, "Hiện bảng thuộc tính").click();
+  await expect(page.locator("#inspector")).toBeVisible();
+  await expect(objects(page)).toHaveCount(19);
+});
+
 test("plot preview validates formulas, fits tabular data and keeps the 3D view after reload", async ({
   page,
 }) => {

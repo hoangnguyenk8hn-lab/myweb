@@ -18,6 +18,7 @@ import { CurrentCanvas } from "./CurrentCanvas";
 import { INK_KEY, loadInk, type InkOptions } from "./inkStroke";
 import { EditorToolbar, InkProperties } from "./EditorToolbar";
 import { WorkspaceHeader, WorkspaceFooter } from "./WorkspaceBars";
+import type { TikzWorkspace } from "./TikzImportDialog";
 import { PageProperties } from "./PageProperties";
 import { LayersPanel, type LayerChange } from "./LayersPanel";
 import {
@@ -112,9 +113,11 @@ export function CurrentDiagramEditor() {
   const [guides, setGuides] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [layersExpanded, setLayersExpanded] = useState(false);
   const [dialog, setDialog] = useState<DialogName | null>(null);
   const [tikz, setTikz] = useState("");
+  const [tikzWorkspace, setTikzWorkspace] = useState<TikzWorkspace>();
   const [plot, setPlot] = useState<{
     id?: string;
     settings: PlotSettings;
@@ -593,7 +596,7 @@ export function CurrentDiagramEditor() {
   };
 
   return (
-    <main className="drawing-app">
+    <main className="drawing-app" data-inspector={inspectorOpen}>
       <WorkspaceHeader
         status={status}
         canUndo={history.canUndo}
@@ -602,6 +605,8 @@ export function CurrentDiagramEditor() {
         onRename={library.rename}
         onPanel={(next) => setPanel(panel === next ? null : next)}
         panel={panel}
+        inspectorOpen={inspectorOpen}
+        onInspector={() => setInspectorOpen((open) => !open)}
       />
       {status.error && (
         <div className="storage-error" role="alert">
@@ -895,6 +900,8 @@ export function CurrentDiagramEditor() {
         >
           <TikzImportDialog
             drawing={d}
+            initial={tikzWorkspace}
+            onRemember={setTikzWorkspace}
             onClose={closeDialog}
             onInsert={(next, ids) => {
               if (!validDocument(next)) throw new Error(LIMIT);

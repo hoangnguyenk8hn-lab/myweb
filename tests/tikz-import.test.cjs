@@ -100,7 +100,7 @@ test("unsupported commands, partial paths, unknown names, unsupported styles and
     ],
     ["\\draw (Q) -- (0,0);", /Unknown coordinate/],
     ["\\draw[rotate=20] (0,0) -- (1,0);", /Unsupported style/],
-    ["\\draw (0,0) -- (2,1) arc(10:20:1);", /Expected/],
+    ["\\draw (0,0) -- (2,1) arc(10:20);", /Expected/],
     ["%%% no objects", /no visible/],
     ["\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);", /Missing/],
     ["\\draw (0,0) -- (999cm,0);", /too large/],
@@ -132,4 +132,177 @@ test("a single import appends, fits, survives a JSON round trip and undoes as on
   );
   assert.equal(historyReducer(state, { type: "undo" }).present, doc);
   assert.notEqual(parseTikz(source).elements[0].id, picture.elements[0].id);
+});
+
+test("TikZ resolves local packages, xcolor values, nested styles and macro arguments without cross-import state", () => {
+  const libs = [
+    {
+      name: "pens.sty",
+      source: String.raw`\ProvidesPackage{pens}
+\RequirePackage{palette}
+\tikzstyle{base}=[draw=Sea,thick]
+\tikzset{
+  tinted/.style={base,fill=#1!25},
+  tinted/.append style={dotted},
+  tinted/.default=Sea
+}
+\newcommand{\boxAt}[2][tinted]{\draw[#1] (#2) rectangle (2,1);}`,
+    },
+    {
+      name: "palette.sty",
+      source: String.raw`\definecolor{Teal}{RGB}{0,128,64}
+\colorlet{Sea}{Teal!50!black}`,
+    },
+  ];
+  const code = String.raw`\usepackage{pens}
+\begin{tikzpicture}
+  \boxAt{0,0}
+  \boxAt[tinted=red]{1,0}
+\end{tikzpicture}`;
+  const {
+    elements: [a, b],
+  } = parseTikz(code, libs);
+  assert.equal(a.style.stroke, "#004020");
+  assert.equal(a.style.fill, "#bfcfc7");
+  assert.equal(a.style.dash, "dotted");
+  assert.equal(b.style.fill, "#ffbfbf");
+  assert.throws(() => parseTikz(code), /Unsupported command/);
+  assert.throws(
+    () => parseTikz("\\draw[base] (0,0)--(1,1);"),
+    /Unsupported style/,
+  );
+});
+
+test("TikZ imports individual wrapped pictures with page options, scale compensation and optional label positioning", () => {
+  const { pictureLines } = require("../app/diagram/tikzSource.ts");
+  const files = [
+    {
+      name: "sheet.sty",
+      source: String.raw`
+\newif\ifpocket
+\DeclareOption{pocket}{\pockettrue}
+\DeclareOption{large}{\pocketfalse}
+\ExecuteOptions{pocket}
+\ProcessOptions*
+\definecolor{Ocean}{HTML}{123456}
+\ifpocket
+  \def\ratio{.5}
+\else
+  \def\ratio{1}
+\fi
+\newcommand{\unitpt}[1]{\fpeval{round(#1/\ratio,5)}pt}
+\tikzset{axis/.style={draw=Ocean,line width=\unitpt{.8}},
+ hint/.style={axis,dash pattern/.expanded=on 2pt off 1pt}}
+\NewDocumentEnvironment{plate}{O{}}{\begin{tikzpicture}[#1]}{\end{tikzpicture}\scalebox{\ratio}{\usebox{\sample}}}
+\newcommand{\dotAt}[3][]{%
+  \fill[Ocean] (#2) circle[radius=\unitpt{1.25}];
+  \node[anchor=west,#1] at (#2) {$#3$};}`,
+    },
+  ];
+  const source = String.raw`\usepackage{sheet}
+\begin{plate}
+\coordinate (P) at (0,0);
+\draw[hint] (P)--(2,0) node[midway,above] {$s$};
+\dotAt[text=Ocean]{P}{P}
+\end{plate}
+\begin{plate}[scale=2]
+\draw[axis] (0,0)--(1,1);
+\end{plate}`;
+  assert.deepEqual(pictureLines(source, files), [2, 7]);
+  const [edge, mid, dot, label] = parseTikz(source, files, 0).elements;
+  assert.equal(edge.style.dash, "dashed");
+  near(edge.style.strokeWidth, (0.8 * 96) / 72.27);
+  near(edge.width, 96 / 2.54);
+  near(mid.x + mid.width / 2, edge.width / 2);
+  near(worldBounds(dot).width, (2.5 * 96) / 72.27);
+  assert.ok(label.x > 0);
+  assert.equal(label.textColor, "#123456");
+  const large = parseTikz(
+    source.replace("{sheet}", "[large]{sheet}"),
+    files,
+    1,
+  );
+  near(large.elements[0].width, (2 * 96) / 2.54);
+  assert.equal(validDocument(placeTikz(blankDocument(), large)), true);
+});
+
+test("TikZ multiple subpaths and elliptical arcs preserve endpoint positions and tangent controls", () => {
+  const code = String.raw`\draw[blue] (0,0) ellipse (2 and 1) (-2,0)--(-2,-2) arc(180:360:2 and 1)--(2,0);
+\draw[dashed] (2,-2) arc[start angle=0,end angle=180,x radius=2,y radius=1];`;
+  const { elements } = parseTikz(code);
+  assert.deepEqual(
+    elements.map((e) => e.type),
+    ["shape", "line", "curve", "curve", "line", "curve", "curve"],
+  );
+  const cm = 96 / 2.54;
+  near(elements[2].control1.x, 0);
+  near(elements[3].x, 0);
+  near(elements[3].y, 3 * cm);
+  near(elements[4].x, 2 * cm);
+  near(elements[4].y, 2 * cm);
+  near(elements[6].y, cm);
+  assert.equal(elements[5].style.dash, "dashed");
+  assert.equal(
+    validDocument(placeTikz(blankDocument(), parseTikz(code))),
+    true,
+  );
+});
+
+test("TikZ coordinate calculations, inline labels, finite point lists and picture styles work together", () => {
+  const {
+    elements: [line, label, a, b],
+  } = parseTikz(String.raw`\begin{tikzpicture}[every node/.style={text=blue}]
+\foreach \p/\x in {A/0,B/4} {\coordinate (\p) at (\x,0);}
+\draw[->] (A) -- node[above] {$x$} ($(A)!.5!(B)+(0,1)$);
+\foreach \p in {A,B} \node[below] at (\p) {$\p$};
+\end{tikzpicture}`);
+  near(line.width, (2 * 96) / 2.54);
+  near(line.height, -96 / 2.54);
+  near(label.x + label.width / 2, line.width / 2);
+  assert.deepEqual([a.text, b.text], ["A", "B"]);
+  assert.equal(b.textColor, "#0000ff");
+});
+
+test("TikZ does not execute external inputs, expand cycles or silently accept a partial drawing", () => {
+  const file = (source) => [{ name: "test.sty", source }];
+  const code = "\\draw[pen] (0,0)--(1,1);";
+  assert.throws(
+    () =>
+      parseTikz(
+        code,
+        file(String.raw`\tikzset{pen/.style={loop},loop/.style={pen}}`),
+      ),
+    /Recursive style/,
+  );
+  assert.throws(
+    () => parseTikz("\\loop", file(String.raw`\def\loop{\loop}`)),
+    /Recursive macro/,
+  );
+  assert.throws(
+    () => parseTikz(code, file(String.raw`\definecolor{Bad}{HTML}{xyz}`)),
+    /test.sty · Line 1/,
+  );
+  assert.throws(
+    () => parseTikz(code, file("\\input{missing.sty}")),
+    /Missing style file/,
+  );
+  assert.throws(
+    () => parseTikz("\\draw (0,0)--(1,0);\\write18{test}"),
+    /Unsupported command/,
+  );
+  assert.throws(
+    () => parseTikz(code, file("a".repeat(2 * 1024 * 1024 + 1))),
+    /Too many style files/,
+  );
+  const defs = [..."abcdefghijklmno"]
+    .map(
+      (letter, i, s) =>
+        "\\def\\" +
+        letter +
+        "{" +
+        (i ? "\\" + s[i - 1] + " " : "abc").repeat(4) +
+        "}",
+    )
+    .join("\n");
+  assert.throws(() => parseTikz("\\o", file(defs)), /Too many expanded/);
 });

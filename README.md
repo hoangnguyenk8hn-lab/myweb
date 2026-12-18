@@ -73,7 +73,15 @@ Khi đủ dữ kiện, kết quả cập nhật theo hình gốc. Nếu tạm th
 
 Trong **Đồ thị**, chọn hàm số, đường tham số, mặt 3D, phân tán, đường, miền, cột hoặc tròn. Gõ mỗi biểu thức trên một dòng. Thử `sin(x)` và `2cos(x)` hoặc nhập `3cos(t)` và `3sin(t)` trên hai dòng cho đường tham số. Góc lượng giác tính bằng radian. Với bảng số, nhập từng cặp như `1, 2.5` rồi chọn **Khớp dữ liệu**. Mặt 3D có thể đổi góc xoay và góc nâng. Nháy đúp để sửa đồ thị đã chèn.
 
-Chọn **Nhập TikZ**, dán một khối mã hoặc mở `.tex` / `.tikz`. Xem trước rồi chọn **Thêm vào trang**. Toàn bộ lần nhập được hoàn tác trong một bước.
+### Nhập hình TikZ kèm tệp kiểu
+
+1. Chọn **Nhập TikZ** rồi thả một tệp `.tikz` hoặc `.tex` cùng các tệp `.sty` vào cửa sổ. Bạn cũng có thể thêm tệp kiểu trước rồi dán mã hình. Chọn **Dùng ví dụ** để thử một cặp tệp có sẵn.
+2. Nếu có nhiều hình, chọn hình theo số thứ tự và dòng bắt đầu bên cạnh **Xem trước**. Bấm vào tên tệp kiểu để đọc nội dung, chọn lại tệp cùng tên để thay thế hoặc bấm dấu × để gỡ.
+3. Chọn **Thêm vào trang** để chuyển hình thành các đối tượng có thể chỉnh sửa. **Hoàn tác** gỡ toàn bộ lần chèn trong một bước.
+
+Mã nguồn và tệp kiểu được giữ trong bộ nhớ của thẻ trình duyệt. **Làm trống** xóa các tệp khỏi cửa sổ nhập. Khi tải lại trang, bản vẽ đã lưu giữ các đối tượng độc lập, không kèm tệp gốc. Hãy giữ bản gốc nếu muốn nhập lại. Chọn tệp UTF-8, tối đa 256 KiB cho tệp hình và 2 MiB tổng cộng cho tối đa 24 tệp kiểu.
+
+Ví dụ với một hình không cần tệp kiểu
 
 ```tex
 \begin{tikzpicture}
@@ -85,7 +93,9 @@ Chọn **Nhập TikZ**, dán một khối mã hoặc mở `.tex` / `.tikz`. Xem 
 \end{tikzpicture}
 ```
 
-Bộ nhập đọc một tập con TikZ gồm các nét, hình, tọa độ, nhãn và kiểu vẽ thông dụng. Ứng dụng không chạy trình biên dịch TeX. Tọa độ đặt tên được chuyển thành vị trí tại thời điểm nhập. Mã có macro, vòng lặp hoặc thư viện ngoài có thể cần rút gọn.
+Ứng dụng đọc cục bộ các khai báo màu `\definecolor`, `\colorlet`, các kiểu `\tikzset`, `\tikzstyle`, macro đơn giản có tham số, danh sách `\foreach` tường minh và một số môi trường bọc `tikzpicture`. Bộ nhập hỗ trợ đường, hình, nhãn, tọa độ đặt tên, phép nội suy và cung elip. Cung được tách thành các đường Bézier có tay nắm điều chỉnh. Tọa độ được tính tại lúc nhập. Kiểu nét đứt, đầu mũi tên và phông chữ có thể khác bản in.
+
+Ứng dụng không chạy TeX, tải gói bên ngoài hoặc đọc đường dẫn trên máy. Với `\input` hoặc `\usepackage`, hãy chọn các tệp kiểu liên quan. Macro lập trình phức tạp, các thư viện TikZ chuyên dụng và vòng lặp lồng nhau có thể cần rút gọn trước khi nhập.
 
 ## Xuất và in
 

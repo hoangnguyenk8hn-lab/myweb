@@ -1,4 +1,12 @@
-import { ArrowLeftRight, Grid2X2, MoreHorizontal, Scan } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Grid2X2,
+  MoreHorizontal,
+  Scan,
+  Frame,
+  Magnet,
+  Grid3X3,
+} from "lucide-react";
 import type { DiagramDocument, GridSettings } from "./types";
 import { Dropdown, NumberControl } from "./EditorControls";
 
@@ -43,7 +51,10 @@ export function PageProperties({
     <>
       <section className="inspector-section">
         <div className="panel-heading">
-          <h2>Trang vẽ</h2>
+          <h2 className="property-heading">
+            <Frame />
+            Trang vẽ
+          </h2>
           <Dropdown
             className="page-options"
             title="Khổ trang có sẵn"
@@ -103,7 +114,10 @@ export function PageProperties({
       </section>
       <section className="inspector-section">
         <div className="panel-heading">
-          <h2>Lưới</h2>
+          <h2 className="property-heading">
+            <Grid3X3 />
+            Lưới
+          </h2>
           <Dropdown
             className="grid-options"
             title="Tùy chỉnh lưới"
@@ -166,7 +180,10 @@ export function PageProperties({
         </div>
       </section>
       <section className="inspector-section">
-        <h2>Hỗ trợ vẽ</h2>
+        <h2 className="property-heading">
+          <Magnet />
+          Hỗ trợ vẽ
+        </h2>
         <Toggle
           label="Bắt điểm trên hình"
           checked={d.grid.snapShapes !== false}

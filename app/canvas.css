@@ -21,9 +21,9 @@
   position: relative;
   background: white;
   box-shadow:
-    0 1px 3px #25254210,
-    0 10px 42px #31385d0c,
-    0 0 0 1px #e4e6ef;
+    0 1px 3px #17354912,
+    0 10px 42px #2b475214,
+    0 0 0 1px #d5dfe4;
   border-radius: 3px;
 }
 .drawing-surface > svg {
@@ -42,7 +42,7 @@
 .canvas-viewport[data-active-tool="freehand"]
   :is(.drawing-surface > svg, .scene-element) {
   cursor:
-    url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"%3E%3Cpath d="M3 27 5 20 21 4Q23 2 25 4L26 5Q28 7 26 9L10 25Z" fill="white" stroke="white" stroke-width="4"/%3E%3Cpath d="M3 27 5 20 21 4Q23 2 25 4L26 5Q28 7 26 9L10 25Z" fill="%236044dc" stroke="%23222c4d" stroke-width="1.5"/%3E%3Cpath d="M5 20 10 25 3 27Z" fill="%23222c4d"/%3E%3Cpath d="M19 6 24 11M6 20 10 24" stroke="white" stroke-width="1.6"/%3E%3C/svg%3E')
+    url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"%3E%3Cpath d="M3 27 5 20 21 4Q23 2 25 4L26 5Q28 7 26 9L10 25Z" fill="white" stroke="white" stroke-width="4"/%3E%3Cpath d="M3 27 5 20 21 4Q23 2 25 4L26 5Q28 7 26 9L10 25Z" fill="%23007b72" stroke="%23222c4d" stroke-width="1.5"/%3E%3Cpath d="M5 20 10 25 3 27Z" fill="%23222c4d"/%3E%3Cpath d="M19 6 24 11M6 20 10 24" stroke="white" stroke-width="1.6"/%3E%3C/svg%3E')
       3 27,
     default;
 }

@@ -11,72 +11,19 @@ import {
   TIKZ_CM,
 } from "./tikzStyle";
 import type { DiagramDocument, DiagramElement, Point } from "./types";
+import { Reader, TikzContext, type TikzFile } from "./tikzSource";
 
 export const MAX_TIKZ_CHARS = 256 * 1024;
 
-// Consume a small, explicit PGF grammar. Braced text and option values may
-// contain commas, semicolons and nested groups, so they are scanned as units.
-class Reader {
-  pos = 0;
-  constructor(readonly source: string) {}
-  skip() {
-    while (this.pos < this.source.length && /\s/.test(this.source[this.pos]))
-      this.pos++;
-  }
-  match(re: RegExp) {
-    this.skip();
-    const m = re.exec(this.source.slice(this.pos));
-    if (m) this.pos += m[0].length;
-    return m;
-  }
-  take(s: string) {
-    this.skip();
-    if (!this.source.startsWith(s, this.pos)) return false;
-    this.pos += s.length;
-    return true;
-  }
-  expect(s: string) {
-    if (!this.take(s)) throw new Error("Expected “" + s + "”.");
-  }
-  group(open: string, close: string) {
-    this.expect(open);
-    const start = this.pos;
-    let depth = 1;
-    while (this.pos < this.source.length) {
-      const c = this.source[this.pos++];
-      if (c === "\\") this.pos++;
-      else if (c === open) depth++;
-      else if (c === close && --depth === 0)
-        return this.source.slice(start, this.pos - 1);
-    }
-    throw new Error("Missing “" + close + "”.");
-  }
-  options() {
-    this.skip();
-    if (this.source[this.pos] !== "[") return [];
-    this.pos++;
-    const parts: string[] = [];
-    let start = this.pos,
-      depth = 0;
-    while (this.pos < this.source.length) {
-      const c = this.source[this.pos++];
-      if (c === "\\") this.pos++;
-      else if (c === "{") depth++;
-      else if (c === "}") depth--;
-      else if (!depth && (c === "," || c === "]")) {
-        const part = this.source.slice(start, this.pos - 1).trim();
-        if (part) parts.push(part);
-        if (c === "]") return parts;
-        start = this.pos;
-      }
-      if (depth < 0) break;
-    }
-    throw new Error("Unclosed option list.");
-  }
-}
-
 const namePattern = /^[A-Za-z][\w:-]*$/;
-function nodeAt(r: Reader, at: Point, options: string[]) {
+function nodeAt(
+  r: Reader,
+  at: Point,
+  options: string[],
+  context: TikzContext,
+  printScale: number,
+  from: Point = at,
+) {
   const body = r.group("{", "}");
   if (body.length > 12000) throw new Error("The label is too long.");
   const isMath = /^\$[\s\S]*\$$/.test(body);
@@ -86,39 +33,95 @@ function nodeAt(r: Reader, at: Point, options: string[]) {
     : body.replace(/\\([%$#&_{}])/g, "$1").replace(/\\\\/g, "\n");
   let horizontal = 0,
     vertical = 0;
+  let inner = 0,
+    outer = 2,
+    dist = 0,
+    dx = 0,
+    dy = 0,
+    width = 0,
+    height = 0,
+    pos = 1;
+  const dimension = (s: string) => length(s, 96 / 72.27) * printScale;
   let textColor: string | undefined;
   const styles: string[] = [];
   for (const option of options) {
     const [key, value] = splitOption(option);
-    if (/^(above|below)( left| right)?$|^(left|right)$/.test(key) && !value) {
+    if (/^(above|below)( left| right)?$|^(left|right)$/.test(key)) {
+      if (value) dist = dimension(value);
       horizontal = key.includes("left") ? -1 : key.includes("right") ? 1 : 0;
       vertical = key.includes("above") ? -1 : key.includes("below") ? 1 : 0;
-    } else if (key === "text") textColor = readColor(value);
+    } else if (
+      key === "anchor" &&
+      /^(?:(north|south)( (east|west))?|east|west|center|base)$/.test(value)
+    ) {
+      horizontal = value.includes("east") ? -1 : value.includes("west") ? 1 : 0;
+      vertical = value.includes("north") ? 1 : value.includes("south") ? -1 : 0;
+    } else if (key === "inner sep") inner = dimension(value);
+    else if (key === "outer sep") outer = dimension(value);
+    else if (key === "minimum width") width = dimension(value);
+    else if (key === "minimum height") height = dimension(value);
+    else if (key === "minimum size") width = height = dimension(value);
+    else if (key === "xshift") dx += dimension(value);
+    else if (key === "yshift") dy -= dimension(value);
+    else if (key === "rounded corners")
+      e.cornerRadius = dimension(value || "4pt");
+    else if (key === "midway") pos = 0.5;
+    else if (key === "near start") pos = 0.25;
+    else if (key === "near end") pos = 0.75;
+    else if (key === "pos" && Number(value) >= 0 && Number(value) <= 1)
+      pos = Number(value);
+    else if (key === "text") textColor = readColor(value, context.colors);
     else if (key === "rotate" && /^[-+]?\d+(\.\d+)?$/.test(value))
       e.rotation = -Number(value);
     else if (key === "font") {
       const font =
-        /^\\fontsize\{([\d.]+)\}\{[\d.]+\}\\selectfont(\\bfseries)?(\\itshape)?$/.exec(
+        /^\\fontsize\{([\d.]+)(?:pt)?\}\{[\d.]+(?:pt)?\}\\selectfont(\\bfseries)?(\\itshape)?$/.exec(
           value,
         );
-      if (value === "\\tiny") e.fontSize = 7;
-      else if (font) {
+      if (font) {
         e.fontSize = length(font[1] + "pt", 1);
         e.bold = !!font[2];
         e.italic = !!font[3];
-      } else throw new Error("Unsupported node font.");
-    } else if (option === "align=center" || option === "inner sep=0pt")
-      continue;
+      } else {
+        const sizes = new Map(
+          Object.entries({
+            tiny: 7,
+            scriptsize: 9,
+            footnotesize: 11,
+            small: 13,
+            normalsize: 16,
+            large: 19,
+            Large: 23,
+            LARGE: 27,
+            huge: 31,
+            Huge: 36,
+          }),
+        );
+        for (const token of value
+          .split("\\")
+          .map((s) => s.trim())
+          .filter(Boolean)) {
+          if (sizes.has(token)) e.fontSize = sizes.get(token);
+          else if (token === "bfseries") e.bold = true;
+          else if (token === "itshape") e.italic = true;
+          else if (token === "sffamily") e.fontFamily = "Arial";
+          else throw new Error("Unsupported node font.");
+        }
+      }
+    } else if (option === "align=center") continue;
     else if (key === "circle" || key === "rectangle" || key === "ellipse")
       e.textBorder = key;
     else styles.push(option);
   }
-  const paint = pathStyle("node", styles);
+  const paint = pathStyle("node", styles, context.colors);
+  paint.style.strokeWidth *= printScale;
   e.style = paint.style;
   e.textColor = textColor ?? paint.color;
   if (e.style.stroke !== "transparent" && e.textBorder === "none")
     e.textBorder = "rectangle";
-  const size = e.fontSize ?? 17;
+  const size = (e.fontSize ?? 17) * printScale;
+  if (size <= 0 || size > 512) throw new Error("Unsupported node font.");
+  e.fontSize = size;
   if (isMath) {
     const [, , width, height] = renderMathSvg(e.text).box;
     e.width = Math.max(size / 2, (width * size) / 1000) + 4;
@@ -131,17 +134,126 @@ function nodeAt(r: Reader, at: Point, options: string[]) {
     );
     e.height = (lines.length * 1.2 + 0.2) * size;
   }
-  e.x += horizontal * (e.width / 2 + 2) - e.width / 2;
-  e.y += vertical * (e.height / 2 + 2) - e.height / 2;
+  e.width = Math.max(width, e.width + 2 * inner, 1);
+  e.height = Math.max(height, e.height + 2 * inner, 1);
+  if (e.textBorder === "circle")
+    e.width = e.height = Math.max(e.width, e.height);
+  e.x +=
+    dx +
+    (from.x - at.x) * (1 - pos) +
+    horizontal * (e.width / 2 + outer + dist) -
+    e.width / 2;
+  e.y +=
+    dy +
+    (from.y - at.y) * (1 - pos) +
+    vertical * (e.height / 2 + outer + dist) -
+    e.height / 2;
   return e;
 }
 
-export function parseTikz(source: string) {
+// Approximate each sweep of at most 90 degrees by a cubic with exact
+// endpoints and endpoint tangents. Each piece retains editable handles.
+function arcSegments(
+  r: Reader,
+  start: Point,
+  ux: number,
+  uy: number,
+  sx: number,
+  sy: number,
+) {
+  let from: string, to: string, rx: string, ry: string;
+  const options = r.options();
+  if (options.length) {
+    const args = new Map(
+      options.map((o) => splitOption(o) as [string, string]),
+    );
+    if (
+      options.some(
+        (o) =>
+          ![
+            "start angle",
+            "end angle",
+            "delta angle",
+            "radius",
+            "x radius",
+            "y radius",
+          ].includes(splitOption(o)[0]),
+      )
+    )
+      throw new Error("Expected arc angles and radii.");
+    from = args.get("start angle") ?? "0";
+    to =
+      args.get("end angle") ??
+      String(Number(from) + Number(args.get("delta angle")));
+    rx = args.get("x radius") ?? args.get("radius") ?? "";
+    ry = args.get("y radius") ?? args.get("radius") ?? "";
+  } else {
+    const parts = r.group("(", ")").trim().split(":");
+    if (parts.length !== 3) throw new Error("Expected arc angles and radii.");
+    from = parts[0];
+    to = parts[1];
+    const radii = parts[2].split(/\s+and\s+/);
+    if (radii.length > 2) throw new Error("Expected one or two radii.");
+    rx = radii[0];
+    ry = radii[1] ?? rx;
+  }
+  const a = (Number(from) * Math.PI) / 180,
+    delta = ((Number(to) - Number(from)) * Math.PI) / 180;
+  const count = Math.ceil(Math.abs(delta) / (Math.PI / 2));
+  if (
+    !from.trim() ||
+    !to.trim() ||
+    !Number.isFinite(a) ||
+    !(count >= 1 && count <= 16)
+  )
+    throw new Error("Expected arc angles and radii.");
+  const step = delta / count,
+    k = (4 / 3) * Math.tan(step / 4);
+  const x = length(rx, Math.abs(ux)) * sx * Math.sign(ux),
+    y = -length(ry, Math.abs(uy)) * sy * Math.sign(uy);
+  if (!x || !y) throw new Error("Radii must be positive.");
+  const cx = start.x - x * Math.cos(a),
+    cy = start.y - y * Math.sin(a);
+  const segments: DiagramElement[] = [];
+  let p = start;
+  for (let i = 0; i < count; i++) {
+    const t = a + i * step,
+      u = t + step;
+    const end = { x: cx + x * Math.cos(u), y: cy + y * Math.sin(u) };
+    const curve = drawElement(makeElement("curve", 0, 0), p, end);
+    curve.control1 = { x: -k * x * Math.sin(t), y: k * y * Math.cos(t) };
+    curve.control2 = {
+      x: end.x - p.x + k * x * Math.sin(u),
+      y: end.y - p.y - k * y * Math.cos(u),
+    };
+    segments.push(curve);
+    p = end;
+  }
+  return { segments, end: p };
+}
+
+function linePath(points: Point[], closed = false) {
+  return closed || points.length > 2
+    ? {
+        ...makeElement(closed ? "polyline" : "line", 0, 0),
+        ...pointsBox(points),
+      }
+    : drawElement(makeElement("line", 0, 0), points[0], points[1]);
+}
+
+export function parseTikz(
+  source: string,
+  files: TikzFile[] = [],
+  index?: number,
+) {
   if (source.length > MAX_TIKZ_CHARS)
     throw new Error("The source exceeds 256 KiB.");
-  const input = source.replace(/\\[\s\S]|%[^\n]*/g, (s) =>
-    s.startsWith("%") ? "" : s,
-  );
+  const context = new TikzContext();
+  const {
+    input,
+    scale: printScale,
+    font,
+  } = context.prepare(source, files, index);
   const begin = "\\begin{tikzpicture}",
     end = "\\end{tikzpicture}";
   const start = input.indexOf(begin),
@@ -153,18 +265,61 @@ export function parseTikz(source: string) {
     names = new Map<string, Point>();
   let xUnit = TIKZ_CM,
     yUnit = TIKZ_CM,
-    scale = 1,
+    scale = printScale,
     xScale = 1,
     yScale = 1,
     totalPoints = 0;
   const globalStyle: string[] = [];
+  const nodeStyle = (options: string[]) => [
+    ...(font ? ["font=" + font] : []),
+    ...globalStyle.filter(
+      (o) =>
+        !o.startsWith("line cap=") &&
+        !o.startsWith("line join=") &&
+        !o.startsWith(">="),
+    ),
+    ...context.options(options, "every node"),
+  ];
   let clip: Bounds | undefined;
-  const coordinate = (): Point => {
-    const spec = r.group("(", ")").trim();
+  function resolvePoint(spec: string, depth = 0): Point {
+    if (depth > 8) throw new Error("Too many nested coordinates.");
     if (++totalPoints > 30000)
       throw new Error("This picture contains too many coordinates.");
     const named = names.get(spec);
     if (named) return { ...named };
+    const project = /^([\w:]+)\s*([|-][|-])\s*([\w:]+)$/.exec(spec);
+    if (project && ["|-", "-|"].includes(project[2])) {
+      const a = resolvePoint(project[1], depth + 1),
+        b = resolvePoint(project[3], depth + 1);
+      return project[2] === "|-" ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
+    }
+    if (spec.startsWith("$") && spec.endsWith("$")) {
+      const expr = new Reader(spec.slice(1, -1));
+      const term = () => resolvePoint(expr.group("(", ")").trim(), depth + 1);
+      let a = term();
+      while (true) {
+        expr.skip();
+        if (expr.pos === expr.source.length) return a;
+        if (expr.take("!")) {
+          const ratio = expr.match(/^[+-]?(?:\d+\.?\d*|\.\d+)/)?.[0];
+          if (!ratio || Math.abs(Number(ratio)) > 10000)
+            throw new Error("Invalid coordinate ratio.");
+          expr.expect("!");
+          const b = term();
+          a = {
+            x: a.x + (b.x - a.x) * Number(ratio),
+            y: a.y + (b.y - a.y) * Number(ratio),
+          };
+        } else {
+          const sign = expr.take("+") ? 1 : expr.take("-") ? -1 : 0;
+          if (!sign) throw new Error("Invalid coordinate expression.");
+          const b = term();
+          a = { x: a.x + b.x * sign, y: a.y + b.y * sign };
+        }
+        if (!Number.isFinite(a.x) || !Number.isFinite(a.y))
+          throw new Error("Invalid coordinate expression.");
+      }
+    }
     // TikZ polar coordinates use mathematical angles. Flip the vertical
     // component only once and preserve explicit dimensions on each axis.
     const polar = /^([-+]?(?:\d+\.?\d*|\.\d+))\s*:\s*(.+)$/.exec(spec);
@@ -186,7 +341,8 @@ export function parseTikz(source: string) {
       x: length(xy[0], xUnit) * scale * xScale,
       y: -length(xy[1], yUnit) * scale * yScale,
     };
-  };
+  }
+  const coordinate = () => resolvePoint(r.group("(", ")").trim());
   const add = (element: DiagramElement) => {
     if (elements.length >= MAX_ELEMENTS)
       throw new Error("A drawing can contain up to 1,500 objects.");
@@ -221,15 +377,31 @@ export function parseTikz(source: string) {
       }
       return;
     }
-    const paint = pathStyle(command, [...globalStyle, ...options]);
+    const paint = pathStyle(
+      command,
+      [...globalStyle.filter((o) => !o.startsWith("font=")), ...options],
+      context.colors,
+    );
+    paint.style.strokeWidth *= printScale;
     let last = startPoint,
+      previous = startPoint,
       e: DiagramElement;
-    const labels: DiagramElement[] = [];
+    const labels: DiagramElement[] = [],
+      pieces: DiagramElement[] = [];
     const readLabels = () => {
       while (r.match(/^node\b/)) {
         if (labels.length + elements.length >= MAX_ELEMENTS)
           throw new Error("Too many labels.");
-        labels.push(nodeAt(r, last, r.options()));
+        labels.push(
+          nodeAt(
+            r,
+            last,
+            nodeStyle(r.options()),
+            context,
+            printScale,
+            previous,
+          ),
+        );
       }
     };
     readLabels();
@@ -285,11 +457,42 @@ export function parseTikz(source: string) {
       let closed = false;
       let origin = startPoint;
       while (true) {
+        if (r.match(/^arc\b/)) {
+          if (paint.style.fill !== "transparent")
+            throw new Error("Filled Bézier paths are not supported.");
+          if (points.length > 1) pieces.push(linePath(points));
+          const arc = arcSegments(
+            r,
+            last,
+            xUnit,
+            yUnit,
+            scale * xScale,
+            scale * yScale,
+          );
+          previous = last;
+          last = origin = arc.end;
+          points.splice(0, points.length, last);
+          pieces.push(...arc.segments);
+          if (pieces.length > MAX_ELEMENTS)
+            throw new Error("Too many arc segments.");
+          readLabels();
+          continue;
+        }
         const join = r.match(/^(--|\|-|-\|)/)?.[0];
         if (!join) break;
         if (join === "--" && r.take("cycle")) {
           closed = true;
           break;
+        }
+        // A node between the connector and its destination defaults to
+        // halfway along the segment. Keep the text as a separate object.
+        const inline: { options: string[]; body: string }[] = [];
+        while (join === "--" && r.match(/^node\b/)) {
+          inline.push({
+            options: nodeStyle(r.options()),
+            body: r.group("{", "}"),
+          });
+          if (inline.length > MAX_ELEMENTS) throw new Error("Too many labels.");
         }
         const relative = r.match(/^\+\+?/)?.[0];
         const p = coordinate();
@@ -300,13 +503,28 @@ export function parseTikz(source: string) {
             join === "-|" ? { x: next.x, y: last.y } : { x: last.x, y: next.y };
           if (last.x !== next.x && last.y !== next.y) points.push(corner);
         }
+        previous = last;
         last = next;
+        for (const item of inline) {
+          if (labels.length + elements.length >= MAX_ELEMENTS)
+            throw new Error("Too many labels.");
+          labels.push(
+            nodeAt(
+              new Reader("{" + item.body + "}"),
+              last,
+              ["midway", ...item.options],
+              context,
+              printScale,
+              previous,
+            ),
+          );
+        }
         points.push(last);
         readLabels();
         if (points.length > MAX_PATH_POINTS)
           throw new Error("A path can contain up to 5,000 vertices.");
       }
-      if (points.length < 2)
+      if (points.length < 2 && !pieces.length)
         throw new Error(
           "Expected a line, polygon, Bézier, rectangle, circle or ellipse.",
         );
@@ -324,38 +542,37 @@ export function parseTikz(source: string) {
         last.y === startPoint.y
       )
         points.pop();
-      e =
-        closed || points.length > 2
-          ? {
-              ...makeElement(closed ? "polyline" : "line", 0, 0),
-              ...pointsBox(points),
-            }
-          : drawElement(makeElement("line", 0, 0), startPoint, last);
+      if (closed && pieces.length)
+        throw new Error("Closed Bézier paths are not supported.");
+      e = points.length < 2 ? pieces.pop()! : linePath(points, closed);
     }
-    if (
-      (paint.startHead !== "none" || paint.endHead !== "none") &&
-      !["curve", "line"].includes(e.type)
-    )
-      throw new Error(
-        "Arrowheads are supported on open lines and Bézier curves.",
-      );
-    if (paint.startHead !== "none" || paint.endHead !== "none")
-      e.type = e.type === "curve" ? "curved-arrow" : "arrow";
-    e.style = paint.style;
-    e.startHead = paint.startHead;
-    e.endHead = paint.endHead;
-    if (
-      paint.style.stroke !== "transparent" ||
-      paint.style.fill !== "transparent"
-    )
-      add(e);
+    pieces.push(e);
+    pieces.forEach((piece, i) => {
+      const startHead = i === 0 ? paint.startHead : "none",
+        endHead = i === pieces.length - 1 ? paint.endHead : "none";
+      if (startHead !== "none" || endHead !== "none") {
+        if (!["curve", "line"].includes(piece.type))
+          throw new Error(
+            "Arrowheads are supported on open lines and Bézier curves.",
+          );
+        piece.type = piece.type === "curve" ? "curved-arrow" : "arrow";
+      }
+      piece.style = { ...paint.style };
+      piece.startHead = startHead;
+      piece.endHead = endHead;
+      if (
+        paint.style.stroke !== "transparent" ||
+        paint.style.fill !== "transparent"
+      )
+        add(piece);
+    });
     readLabels();
     labels.forEach(add);
   }
   try {
     if (wrapped) {
       r.pos = start + begin.length;
-      for (const option of r.options()) {
+      for (const option of context.options(r.options(), "every picture")) {
         const [key, value] = splitOption(option);
         if (key === "x" || key === "y") {
           const unit = length(value, TIKZ_CM);
@@ -369,7 +586,11 @@ export function parseTikz(source: string) {
         ) {
           if (key === "xscale") xScale *= Number(value);
           else yScale *= Number(value);
-        } else globalStyle.push(option);
+        } else {
+          globalStyle.push(option);
+          if (globalStyle.length > 256)
+            throw new Error("Too many global styles.");
+        }
         if (
           ![xUnit, yUnit, scale, xScale, yScale].every(
             (v) => Number.isFinite(v) && v !== 0 && Math.abs(v) <= 1e5,
@@ -403,20 +624,20 @@ export function parseTikz(source: string) {
           if (!namePattern.test(name)) throw new Error("Invalid node name.");
           names.set(name, at);
         }
-        add(
-          nodeAt(r, at, [
-            ...globalStyle.filter(
-              (o) => !o.startsWith("line cap=") && !o.startsWith("line join="),
-            ),
-            ...options,
-          ]),
-        );
+        add(nodeAt(r, at, nodeStyle(options), context, printScale));
       } else if (
         command &&
         ["draw", "fill", "filldraw", "path", "clip"].includes(command)
-      )
-        path(command, r.options());
-      else
+      ) {
+        const options = context.options(
+          r.options(),
+          command === "clip" ? undefined : "every path",
+        );
+        do {
+          path(command, options);
+          r.skip();
+        } while (input[r.pos] === "(");
+      } else
         throw new Error(
           command
             ? "Unsupported command \\" + command + "."
@@ -455,6 +676,10 @@ export function placeTikz(
   picture: ReturnType<typeof parseTikz>,
 ) {
   const { bounds } = picture;
+  if (doc.elements.length + picture.elements.length > MAX_ELEMENTS)
+    throw new Error(
+      "Trang vẽ vượt giới hạn 1.500 đối tượng. Hãy chọn trang trống.",
+    );
   const width = Math.max(doc.width, Math.ceil(bounds.width + 40));
   const height = Math.max(doc.height, Math.ceil(bounds.height + 40));
   const dx = (width - bounds.width) / 2 - bounds.x;

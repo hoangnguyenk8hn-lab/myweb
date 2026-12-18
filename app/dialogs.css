@@ -264,7 +264,6 @@ dialog::backdrop {
 .tex-dialog textarea {
   height: 49dvh;
 }
-.tikz-import,
 .plot-dialog {
   width: 900px;
 }
@@ -290,22 +289,6 @@ dialog::backdrop {
   font-size: 12.5px;
   font-weight: 600;
 }
-.tikz-source-pane textarea {
-  height: min(350px, 40dvh);
-  flex: 1;
-  resize: none;
-}
-.tikz-source-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.tikz-source-actions button {
-  flex: 1;
-  font-size: 12px;
-  border: 1px solid var(--border);
-  padding: 7px;
-}
 .tikz-preview-surface,
 .plot-preview {
   display: flex;
@@ -326,15 +309,6 @@ dialog::backdrop {
   width: 100%;
   max-height: min(40dvh, 360px);
   aspect-ratio: 1;
-}
-#tikz-import-status {
-  font-size: 12px;
-  color: var(--muted);
-  padding: 0 20px 15px;
-  overflow-wrap: anywhere;
-}
-#tikz-import-status.tikz-import-error {
-  color: var(--danger);
 }
 .plot-config label {
   font-size: 12px;
@@ -388,15 +362,228 @@ dialog::backdrop {
   .plot-dialog-body {
     gap: 14px;
   }
-  .tikz-source-pane textarea {
+}
+
+.tikz-import {
+  width: 980px;
+}
+.tikz-import .dialog-heading strong,
+.tikz-import .dialog-heading button,
+.tikz-pane-heading,
+.source-tabs,
+.source-tabs > div,
+.source-tabs button,
+.tikz-drop,
+#tikz-import-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tikz-import .dialog-heading button {
+  justify-content: center;
+}
+.tikz-import .dialog-heading strong svg,
+#tikz-import-status:not(.tikz-import-error) svg {
+  color: var(--accent);
+}
+.tikz-content {
+  padding: 18px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tikz-drop {
+  padding: 15px 18px;
+  gap: 14px;
+  width: 100%;
+  background: #f2faf8;
+  border: 1px dashed #82bcb4;
+  border-radius: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.tikz-drop:hover,
+.tikz-import[data-dragging="true"] .tikz-drop {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.tikz-drop svg {
+  color: var(--accent);
+}
+.tikz-drop small,
+.source-hint {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.tikz-drop small {
+  margin-top: 3px;
+}
+.tikz-drop b {
+  font-weight: 620;
+}
+.tikz-browse {
+  margin-left: auto;
+  white-space: nowrap;
+  background: white;
+  border-radius: 7px;
+  box-shadow: var(--card-shadow);
+  color: var(--accent);
+  padding: 7px 12px;
+  font-size: 12px;
+}
+.tikz-content .tikz-import-body {
+  padding: 14px 0 0;
+  overflow: visible;
+}
+.tikz-pane-heading {
+  min-height: 32px;
+  gap: 3px;
+}
+.tikz-pane-heading label,
+.tikz-pane-heading strong {
+  margin-right: auto;
+}
+.tikz-pane-heading select {
+  padding: 5px 8px;
+  font-size: 12px;
+  max-width: 64%;
+}
+.tikz-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--night);
+  color: #f1f8fa;
+}
+.source-tabs {
+  padding: 0 8px;
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #617485 transparent;
+  background: #213947;
+}
+.source-tabs > div {
+  gap: 0;
+}
+.source-tabs button {
+  color: #c8d8dc;
+  border-radius: 0;
+  font-size: 11.5px;
+  gap: 5px;
+  padding: 9px 7px;
+}
+.source-tabs button[aria-pressed="true"],
+.source-tabs button[aria-pressed="true"] + button {
+  color: var(--aqua);
+  background: var(--night);
+}
+.source-tabs button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.source-tabs button:hover {
+  background: #ffffff16;
+}
+.tikz-pane-heading .reset-source {
+  color: var(--muted);
+}
+.tikz-editor textarea {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 16px;
+  border-radius: 0;
+  resize: none;
+  height: clamp(200px, 38dvh, 385px);
+  flex: 1;
+  line-height: 1.75;
+  caret-color: var(--aqua);
+  scrollbar-width: thin;
+  scrollbar-color: #5b7784 transparent;
+}
+.tikz-editor textarea::placeholder {
+  color: #9db5bf;
+}
+.tikz-editor textarea:focus-visible {
+  outline: 0;
+}
+.tikz-editor:focus-within {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.tikz-preview-surface {
+  background: radial-gradient(#dde8e9 0.8px, transparent 1px) 0 0/16px 16px;
+}
+.tikz-preview-surface span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  max-width: 235px;
+  background: white;
+  padding: 12px;
+}
+.tikz-preview-surface span svg {
+  color: #86a7ae;
+}
+#tikz-import-status {
+  margin-right: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  max-height: 12dvh;
+  overflow: auto;
+}
+#tikz-import-status.tikz-import-error {
+  color: var(--danger);
+}
+@media (max-width: 650px) {
+  .tikz-content {
+    padding: 12px 14px;
+  }
+  .tikz-drop {
+    padding: 10px;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .tikz-browse {
+    display: none;
+  }
+  .tikz-content .tikz-import-body {
+    padding-top: 7px;
+    gap: 8px;
+  }
+  .tikz-source-pane,
+  .tikz-preview-pane {
+    gap: 5px;
+  }
+  .tikz-editor textarea {
     height: 145px;
     flex: none;
+    padding: 10px;
+    font-size: 12px;
+  }
+  .source-hint {
+    display: none;
   }
   #tikz-import-status {
+    width: 100%;
     font-size: 11px;
-    padding: 0 14px 10px;
+  }
+  .tikz-preview-surface {
+    padding: 8px;
+    min-height: 150px;
+  }
+  .tikz-preview-surface > svg {
+    max-height: min(23dvh, 190px);
   }
 }
+
 .plot-toggles {
   display: flex;
   align-items: center;

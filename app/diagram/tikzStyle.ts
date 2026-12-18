@@ -52,26 +52,59 @@ function rgbHex(rgb: number[]) {
     "#" + rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
   );
 }
-function readColor(value: string): string {
-  const name = colors.get(value);
+export type Palette = ReadonlyMap<string, string>;
+export function defineColor(model: string, value: string) {
+  if (model === "HTML" && /^[a-f\d]{6}$/i.test(value))
+    return "#" + value.toLowerCase();
+  const parts = value.split(",").map((v) => (v.trim() ? Number(v) : NaN));
+  if (
+    parts.every(
+      (n) => Number.isFinite(n) && n >= 0 && n <= (model === "RGB" ? 255 : 1),
+    )
+  ) {
+    if (model === "RGB" && parts.length === 3) return rgbHex(parts);
+    if (model === "rgb" && parts.length === 3)
+      return rgbHex(parts.map((n) => n * 255));
+    if (model === "gray" && parts.length === 1)
+      return rgbHex(Array(3).fill(parts[0] * 255));
+    if (model === "cmyk" && parts.length === 4)
+      return rgbHex(
+        parts.slice(0, 3).map((n) => 255 * Math.max(0, 1 - n - parts[3])),
+      );
+  }
+  throw new Error("Unsupported color “" + model + " " + value + "”.");
+}
+function readColor(value: string, palette?: Palette): string {
+  const resolve = (key: string) => palette?.get(key) ?? colors.get(key);
+  const name = resolve(value);
   if (name) return name;
   const rgb = /^\{rgb,255:red,(\d+);green,(\d+);blue,(\d+)\}$/.exec(value);
   if (rgb && rgb.slice(1).every((v) => Number(v) <= 255))
     return rgbHex(rgb.slice(1).map(Number));
-  const mix = /^([a-z]+)!(\d+(?:\.\d+)?)(?:!([a-z]+))?$/.exec(value);
-  if (mix && Number(mix[2]) <= 100) {
-    const a = colors.get(mix[1]),
-      b = colors.get(mix[3] ?? "white");
-    if (a?.startsWith("#") && b?.startsWith("#")) {
-      const ratio = Number(mix[2]) / 100;
-      return rgbHex(
+  if (value.includes("!")) {
+    const mix = value.split("!").map((v) => v.trim());
+    let a = resolve(mix[0]);
+    for (let k = 1; k < mix.length; k += 2) {
+      const b = resolve(mix[k + 1] || "white"),
+        ratio = Number(mix[k]) / 100;
+      if (
+        !a?.startsWith("#") ||
+        !b?.startsWith("#") ||
+        !mix[k] ||
+        !(ratio >= 0 && ratio <= 1)
+      ) {
+        throw new Error("Unsupported color “" + value + "”.");
+      }
+      const previous = a;
+      a = rgbHex(
         [1, 3, 5].map(
           (i) =>
-            parseInt(a.slice(i, i + 2), 16) * ratio +
+            parseInt(previous.slice(i, i + 2), 16) * ratio +
             parseInt(b.slice(i, i + 2), 16) * (1 - ratio),
         ),
       );
     }
+    if (a) return a;
   }
   throw new Error("Unsupported color “" + value + "”.");
 }
@@ -89,7 +122,11 @@ function withAlpha(color: string, opacity: number) {
           .padStart(2, "0");
 }
 
-export function pathStyle(command: string, options: string[]) {
+export function pathStyle(
+  command: string,
+  options: string[],
+  palette?: Palette,
+) {
   let pen = "#000000",
     draw = ["draw", "filldraw"].includes(command) ? "current" : "none";
   let fill = ["fill", "filldraw"].includes(command) ? "current" : "none";
@@ -117,7 +154,7 @@ export function pathStyle(command: string, options: string[]) {
     const [key, value] = splitOption(option);
     if (key === "draw") draw = value || "current";
     else if (key === "fill") fill = value || "current";
-    else if (key === "color") pen = readColor(value);
+    else if (key === "color") pen = readColor(value, palette);
     else if (key === "line width" || Object.hasOwn(weights, key)) {
       style.strokeWidth = length(weights[key] ?? value, 96 / 72.27);
       if (style.strokeWidth < 0 || style.strokeWidth > 100)
@@ -125,9 +162,24 @@ export function pathStyle(command: string, options: string[]) {
     } else if (key === "opacity") style.opacity = alpha(value);
     else if (key === "draw opacity") drawOpacity = alpha(value);
     else if (key === "fill opacity") fillOpacity = alpha(value);
-    else if (["solid", "dashed", "dotted"].includes(key))
-      style.dash = key as ElementStyle["dash"];
-    else if (["->", "<-", "<->", "-"].includes(key)) {
+    else if (
+      key === "dash pattern" &&
+      /^on\s+[\d.]+(?:pt|mm|cm|bp)\s+off\s+[\d.]+(?:pt|mm|cm|bp)$/.test(value)
+    )
+      style.dash = "dashed";
+    else if (/^(?:(?:densely|loosely) )?(solid|dashed|dotted)$/.test(key))
+      style.dash = key.split(" ").pop() as ElementStyle["dash"];
+    else if (key === ">" && /^(?:stealth|latex|triangle 45)$/i.test(value))
+      continue;
+    else if (
+      /^(?:\{?(?:stealth|latex)\}?)?-(?:\{?(?:stealth|latex)\}?)?$/i.test(
+        key,
+      ) &&
+      key !== "-"
+    ) {
+      startHead = key.startsWith("-") ? "none" : "arrow";
+      endHead = key.endsWith("-") ? "none" : "arrow";
+    } else if (["->", "<-", "<->", "-"].includes(key)) {
       startHead = key.startsWith("<") ? "open" : "none";
       endHead = key.endsWith(">") ? "open" : "none";
     } else if (
@@ -136,15 +188,16 @@ export function pathStyle(command: string, options: string[]) {
       option === "even odd rule"
     )
       continue;
-    else if (colors.has(key) || key.includes("!")) pen = readColor(key);
+    else if (colors.has(key) || palette?.has(key) || key.includes("!"))
+      pen = readColor(key, palette);
     else throw new Error("Unsupported style “" + option + "”.");
   }
   style.stroke = withAlpha(
-    draw === "current" ? pen : readColor(draw),
+    draw === "current" ? pen : readColor(draw, palette),
     drawOpacity,
   );
   style.fill = withAlpha(
-    fill === "current" ? pen : readColor(fill),
+    fill === "current" ? pen : readColor(fill, palette),
     fillOpacity,
   );
   return { style, startHead, endHead, color: pen };

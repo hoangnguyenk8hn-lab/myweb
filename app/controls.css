@@ -3,6 +3,17 @@
   flex: 0 1 auto;
   min-height: 0;
 }
+.property-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.property-heading svg,
+.layers .layer-toggle svg:first-child {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
 .inspector-section {
   border-bottom: 1px solid var(--border);
   padding: 16px 18px;
@@ -70,9 +81,9 @@
 .color-trigger {
   display: flex;
   align-items: center;
-  border: 1px solid #e6e8ef;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #f7f8fb;
+  background: var(--soft);
   height: 32px;
   min-width: 0;
   font-variant-numeric: tabular-nums;
